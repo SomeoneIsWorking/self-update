@@ -78,8 +78,9 @@ std::string plain_notes(std::string_view markdown) {
     if (item) {
       line.remove_prefix(2);
     }
-    // Headings and rules only order a page; a menu shows what they stand over.
-    if (line.empty() || line.starts_with('#') || line.starts_with("---")) {
+    // Headings and rules only order a page, and tables and pictures need its width.
+    if (line.empty() || line.starts_with('#') || line.starts_with("---") || line.starts_with('|') ||
+        line.starts_with("![") || line.starts_with('<')) {
       continue;
     }
     const std::string plain = (item ? "- " : "") + plain_line(line) + '\n';

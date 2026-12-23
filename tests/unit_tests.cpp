@@ -23,7 +23,8 @@ std::string release(
     const std::string &extra, const std::string &tag = "v1.2.3",
     const std::string &url = "https://github.com/me/app/releases/download/v1.2.3/App.AppImage") {
   return "{" + extra + "\"tag_name\": \"" + tag +
-         "\", \"body\": \"**Bold.**\\n\\n## Fixed\\n\\n- A [link](https://x.y) and `code`\\n\", "
+         "\", \"body\": \"**Bold.**\\n\\n## Fixed\\n\\n- A [link](https://x.y) and `code`\\n\\n| "
+         "System | File |\\n| --- | --- |\\n\", "
          "\"assets\": [{\"name\": \"App.AppImage\", \"size\": 12, \"digest\": \"sha256:" +
          std::string(64, 'A') + "\", \"browser_download_url\": \"" + url + "\"}]}";
 }
