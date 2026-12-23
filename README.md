@@ -30,6 +30,12 @@ On Linux the system's libcurl is loaded when a check runs, so the program starts
 `tools/release_signing.py` makes a key (`make-key`), and signs the packages of a release (`sign`) after it
 checked their GitHub build attestation. The workflow has to attest them (`actions/attest-build-provenance`).
 
+## Trying an update before a release
+
+`tools/local_release.py` signs packages with a test key and serves them like GitHub. A port's own check builds two
+versions with that key in `Options::keys`, starts the old one with `Options::api` set to the printed address, and
+presses its update.
+
 ## Tests
 
 `python3 tools/verify.py` checks format, builds, runs clang-tidy, the unit tests, and whole updates against a

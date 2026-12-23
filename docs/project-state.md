@@ -6,7 +6,7 @@ Current focus: S006.
 | --- | --- | --- | --- | --- |
 | S001 | Linux: an AppImage replaces itself, keeps path, mode and process number, and goes back when the new version does not work | partial | `tests/update_test.py` with a program that acts as its own AppImage; a real AppImage is not updated yet | G001, G002 |
 | S002 | Windows: a program's folder is replaced and goes back when the new version does not work | partial | the same tests with the Windows build under Wine; not run on Windows itself | G001, G002 |
-| S003 | macOS: an app replaces itself | missing | plan 0001, step 3 | G001 |
+| S003 | macOS: an app replaces itself | missing | it only says that a version is out; plan 0001, step 3 | G001 |
 | S004 | Android: the APK goes to the system's installer; a Play build has none of it | missing | plan 0001, step 3 | G001 |
 | S005 | Only packages signed for this program, version and system are installed | verified | `tests/update_test.py`: wrong key, altered list, altered file, another port, older version, spare key | G003 |
 | S006 | A port uses it: Benefactor | missing | | G004 |

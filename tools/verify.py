@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-WINDOWS_ONLY = ("install_windows.cpp", "transport_winhttp.cpp", "windows_text.h")
+ELSEWHERE = ("install_windows.cpp", "install_none.cpp", "transport_winhttp.cpp", "windows_text.h")
 
 
 def run(command: list[str]) -> None:
@@ -40,7 +40,7 @@ def main() -> int:
     ]
     run([*configure, "-DCMAKE_C_COMPILER=clang", "-DCMAKE_CXX_COMPILER=clang++"])
     run(["cmake", "--build", "build", "-j3"])
-    here = [file for file in files if file.endswith(".cpp") and Path(file).name not in WINDOWS_ONLY]
+    here = [file for file in files if file.endswith(".cpp") and Path(file).name not in ELSEWHERE]
     run(["clang-tidy", "--quiet", "-p", "build", *here])
     run(["build/unit_tests"])
     run([sys.executable, "tests/update_test.py", "build"])

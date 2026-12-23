@@ -10,14 +10,11 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import http.server
-import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import traceback
 import zipfile
@@ -25,88 +22,13 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-MINISIGN = os.environ.get("MINISIGN") or "minisign"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from local_release import Key, Server
+
 QUIET = 6
 """Looks in a row that find no process: one that hands over to the next leaves a gap."""
 CUTS = ("probed", "kept", "closed", "replaced", "watching")
 """Where a process of an update can be ended; `moved one` exists on Windows only."""
-
-
-class Server:
-    """GitHub's two addresses: the newest release, and its files."""
-
-    def __init__(self) -> None:
-        self.version = "1.1.0"
-        self.files: dict[str, bytes] = {}
-        self.digests: dict[str, str] = {}
-        self.sizes: dict[str, int] = {}
-        self.status = 200
-        self.broken = False
-        self.asked = 0
-        outer = self
-
-        class Handler(http.server.BaseHTTPRequestHandler):
-            def do_GET(self) -> None:
-                if self.path == "/repos/me/app/releases/latest":
-                    outer.asked += 1
-                    self.answer(outer.status, outer.release().encode())
-                    return
-                name = self.path.rsplit("/", 1)[-1]
-                content = outer.files.get(name)
-                if content is None:
-                    self.answer(404, b"")
-                    return
-                self.answer(200, content, broken=outer.broken and name.startswith("App"))
-
-            def answer(self, status: int, content: bytes, broken: bool = False) -> None:
-                self.send_response(status)
-                self.send_header("Content-Length", str(len(content)))
-                self.end_headers()
-                self.wfile.write(content[: len(content) // 2] if broken else content)
-
-            def log_message(self, *_: object) -> None:
-                pass
-
-        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.address = f"http://127.0.0.1:{self.server.server_port}"
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
-
-    def release(self) -> str:
-        base = f"{self.address}/me/app/releases/download/v{self.version}/"
-        return json.dumps(
-            {
-                "tag_name": f"v{self.version}",
-                "body": "**New.**\n\n- One thing\n",
-                "draft": False,
-                "prerelease": False,
-                "assets": [
-                    {
-                        "name": name,
-                        "size": self.sizes.get(name, len(content)),
-                        "digest": "sha256:"
-                        + self.digests.get(name, hashlib.sha256(content).hexdigest()),
-                        "browser_download_url": base + name,
-                    }
-                    for name, content in self.files.items()
-                ],
-            }
-        )
-
-
-class Key:
-    def __init__(self, folder: Path, name: str) -> None:
-        self.secret = folder / f"{name}.key"
-        public = folder / f"{name}.pub"
-        command = [MINISIGN, "-G", "-E", "-W", "-f", "-p", str(public), "-s", str(self.secret)]
-        subprocess.run(command, check=True, capture_output=True)
-        self.public = public.read_text().splitlines()[1]
-
-    def sign(self, content: bytes, folder: Path) -> bytes:
-        file = folder / "to-sign"
-        file.write_bytes(content)
-        command = [MINISIGN, "-S", "-s", str(self.secret), "-x", f"{file}.minisig", "-m", str(file)]
-        subprocess.run(command, check=True, capture_output=True, input=b"")
-        return Path(f"{file}.minisig").read_bytes()
 
 
 class Bench:
@@ -115,7 +37,6 @@ class Bench:
         self.windows = windows
         self.folder = folder
         self.keys = folder / "keys"
-        self.keys.mkdir()
         self.working = Key(self.keys, "working")
         self.spare = Key(self.keys, "spare")
         self.stranger = Key(self.keys, "stranger")
@@ -144,7 +65,7 @@ class Bench:
             self.program = self.install / "My App.AppImage"
         shutil.copyfile(self.built("app_old"), self.program)
         self.program.chmod(0o750)
-        self.server.status, self.server.broken = 200, False
+        self.server.status, self.server.broken = 200, ""
         self.server.digests, self.server.sizes = {}, {}
         self.publish("app_new")
 
@@ -161,27 +82,15 @@ class Bench:
                 archive.writestr("sub/more.txt", "new file")
                 archive.writestr("app.exe", content)
             content = package.read_bytes()
-        entry = {
-            "platform": self.platform,
-            "name": self.asset,
-            "size": len(content),
-            "sha256": hashlib.sha256(content).hexdigest(),
-        }
-        listed = {
-            "format": 1,
-            "product": changes.get("product", "App"),
-            "version": changes.get("listed_version", version),
-            "packages": [entry],
-        }
-        text = json.dumps(listed).encode()
         key = changes.get("key", self.working)
         assert isinstance(key, Key)
-        self.server.version = version
-        self.server.files = {
-            self.asset: content,
-            "self-update.json": text,
-            "self-update.json.minisig": key.sign(text, self.keys),
-        }
+        self.server.publish(
+            key,
+            str(changes.get("product", "App")),
+            version,
+            {self.platform: (self.asset, content)},
+            str(changes.get("listed_version", version)),
+        )
 
     def run(self, do: str = "update", wait: float = 40, **words: str) -> list[str]:
         """Starts the program and gives the log's lines once every process of it has ended."""
@@ -225,11 +134,10 @@ class Bench:
         marker = str(self.here).encode()
         for process in Path("/proc").glob("[0-9]*"):
             try:
-                if marker in (process / "environ").read_bytes() and process.name != str(
-                    os.getpid()
-                ):
-                    if b"wineserver" not in (process / "cmdline").read_bytes():
-                        return True
+                ours = marker in (process / "environ").read_bytes()
+                server = b"wineserver" in (process / "cmdline").read_bytes()
+                if ours and not server and process.name != str(os.getpid()):
+                    return True
             except OSError:
                 continue
         return False
@@ -303,7 +211,7 @@ def refused(bench: Bench) -> None:
 
     server = bench.server
     bench.fresh()
-    server.broken = True
+    server.broken = "App"
     case("a download that breaks off", "the download ")
     bench.fresh()
     good = server.files[bench.asset]
