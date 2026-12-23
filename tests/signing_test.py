@@ -142,7 +142,7 @@ def builds(bench: Bench) -> None:
     (bench.plain / "source").write_text("changed")
     bench.expect("a changed checkout at an ignored place", bench.build("A"), "plain is not clean")
     bench.git(bench.plain, "checkout", "-q", "source")
-    dirty = f"open({str(bench.tree / 'source')!r}, 'a').write('x'); open('A', 'w')"
+    dirty = f"open({str(bench.tree / 'source')!r}, 'a').write('x')"
     bench.expect("a build that changes its sources", bench.build("A", dirty), "is not clean")
     bench.git(bench.tree, "checkout", "-q", "source")
     bench.expect("a build that fails", bench.build("A", "raise SystemExit(3)"), "failed")
