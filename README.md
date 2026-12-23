@@ -2,7 +2,7 @@
 
 Lets a native program find a newer release of itself on GitHub, install it and start it, when the
 player asks for it. For games and other single programs shipped as an AppImage (Linux) or a ZIP
-(Windows); macOS and Android are planned.
+(Windows, macOS); Android is planned.
 
 - A check on a thread of its own, at most once a day by itself.
 - Every release is signed with a key that is not on GitHub (minisign's format). Without a right
@@ -19,7 +19,7 @@ How it works, step by step, and what it does not protect against:
 ## Use
 
 CMake target `self_update::self_update` (C++20). It uses your `lucent::lucent` (and
-`lucent::zip` on Windows) when they exist, else the [Lucent](https://github.com/SomeoneIsWorking/lucent)
+`lucent::zip` on Windows and macOS) when they exist, else the [Lucent](https://github.com/SomeoneIsWorking/lucent)
 checkout at `LUCENT_ROOT`. [`include/self_update/self_update.h`](include/self_update/self_update.h) is the whole
 interface and begins with an example.
 

@@ -243,8 +243,8 @@ Copy this_copy() {
   Copy copy = copy_of(app);
   std::error_code ec;
   if (app.string().find("/AppTranslocation/") != std::string::npos) {
-    // macOS runs a downloaded app that was never moved from a read-only copy.
-    copy.fixed = "move it to the Applications folder first";
+    // macOS runs a downloaded app from a read-only copy until Finder has moved it once.
+    copy.fixed = "move the app to another folder in Finder first (and back if you like)";
   } else if (fs::exists(app.parent_path() / ".quiver-version", ec)) {
     copy.fixed = "Quiver brings new versions";
   } else if (access(app.parent_path().c_str(), W_OK) != 0 || access(app.c_str(), W_OK) != 0) {
