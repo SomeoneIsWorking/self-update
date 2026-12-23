@@ -18,6 +18,7 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.ref.WeakReference;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -26,6 +27,8 @@ final class Installer {
     private static final int BUFFER = 1 << 16;
     /** Why the last package handed over was not installed, until native code takes it. */
     private static String failure = "";
+    /** Whose screen the system's question belongs on; a receiver's context knows none. */
+    private static WeakReference<Activity> asking = new WeakReference<>(null);
 
     private Installer() {
     }
@@ -72,7 +75,8 @@ final class Installer {
     }
 
     /** Hands the APK to the system, which asks the player; "" when it took it. */
-    static String install(Context context, String path) {
+    static String install(Activity context, String path) {
+        asking = new WeakReference<>(context);
         PackageInstaller installer = context.getPackageManager().getPackageInstaller();
         PackageInstaller.SessionParams params =
                 new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
@@ -110,7 +114,12 @@ final class Installer {
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             Intent question = question(intent);
             if (question != null) {
-                context.startActivity(question.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                Activity activity = asking.get();
+                if (activity != null) {
+                    activity.startActivity(question);
+                } else {
+                    context.startActivity(question.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                }
                 return;
             }
         }

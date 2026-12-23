@@ -2,7 +2,7 @@
 
 Lets a native program find a newer release of itself on GitHub, install it and start it, when the
 player asks for it. For games and other single programs shipped as an AppImage (Linux) or a ZIP
-(Windows, macOS); Android is planned.
+(Windows, macOS). On Android the APK goes to the system's installer.
 
 - A check on a thread of its own, at most once a day by itself.
 - Every release is signed with a key that is not on GitHub (minisign's format). Without a right

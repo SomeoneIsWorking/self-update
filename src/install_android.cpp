@@ -96,7 +96,7 @@ int replace_and_start(const Copy & /*copy*/, Lock /*lock*/, int code) {
 std::string hand_over(const Copy &copy) {
   const android::Java java;
   return java.call(android::classes().installer, "install",
-                   "(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;",
+                   "(Landroid/app/Activity;Ljava/lang/String;)Ljava/lang/String;",
                    android::classes().activity, java.text(copy.program.string()));
 }
 
