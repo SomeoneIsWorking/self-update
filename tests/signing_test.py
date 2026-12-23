@@ -289,6 +289,58 @@ def fetches(bench: Bench) -> None:
     bench.expect("a file changed on that computer", bench.tool(*fetch), "builder does not answer")
 
 
+def receives(bench: Bench) -> None:
+    """A Mac that sends its package: its records and its SSH key are not on this computer."""
+    commit = bench.git(bench.tree, "rev-parse", "HEAD")
+    here = bench.environment["XDG_STATE_HOME"]
+    for name in ("mac", "stranger"):
+        key = ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(bench.folder / name)]
+        subprocess.run(key, check=True)
+    file = bench.out / "Sent-macos.zip"
+    source = bench.folder / "sent.zip"
+    mac_package(source, {})
+    bench.environment["XDG_STATE_HOME"] = str(bench.folder / "mac-state")
+    script = f"import shutil; shutil.copyfile({str(source)!r}, {str(file)!r})"
+    bench.expect("a build on the Mac", bench.build(file.name, script), "")
+    word = ("state", str(file), "--ssh-key", str(bench.folder / "mac"))
+    bench.expect("the Mac's word on it", bench.tool(*word), "")
+    mac_package(source, {"App.app/Contents/Resources/more": b""})
+    unknown = bench.tool("state", str(source), *word[2:])
+    bench.expect("its word on a file it did not build", unknown, "no record of it")
+    bench.environment["XDG_STATE_HOME"] = here
+
+    take = ("receive", "mac", str(file))
+    bench.expect("a computer nobody named", bench.tool(*take), "holds the public SSH key of mac")
+    keys = bench.folder / ".config/port-signing"
+    (keys / "mac.builder").write_bytes((bench.folder / "stranger.pub").read_bytes())
+    bench.expect("another key than the Mac's", bench.tool(*take), "is not signed by mac")
+    (keys / "mac.builder").write_bytes((bench.folder / "mac.pub").read_bytes())
+    statement = file.with_name(file.name + ".built.json")
+    said = statement.read_bytes()
+    statement.write_bytes(said.replace(commit.encode(), b"0" * 40))
+    bench.expect("a statement changed on its way", bench.tool(*take), "is not signed by mac")
+    statement.write_bytes(said)
+    elsewhere = ["ssh-keygen", "-q", "-Y", "sign", "-n", "file", "-f", str(bench.folder / "mac")]
+    signature = statement.with_name(statement.name + ".sig")
+    good = signature.read_bytes()
+    signature.unlink()
+    subprocess.run([*elsewhere, str(statement)], check=True, capture_output=True)
+    bench.expect("its signature for something else", bench.tool(*take), "is not signed by mac")
+    signature.write_bytes(good)
+    built = file.read_bytes()
+    file.write_bytes(built + b"x")
+    bench.expect("a package changed on its way", bench.tool(*take), "is not the file that mac")
+    file.write_bytes(built)
+    package = ("--built-here", f"macos-arm64={file.name}", "--checkout", str(bench.tree))
+    early = bench.sign(*package, commit=commit, version="1.1.0")
+    bench.expect("a package not received yet", early, "no record of it")
+    bench.expect("the Mac's package", bench.tool(*take), "")
+    answer = bench.sign(*package, commit=commit, version="1.1.0")
+    bench.expect("the Mac's package signed", answer, "", "was built on mac" in answer[1])
+    for each in (file, statement, signature):
+        each.unlink()
+
+
 def compares(bench: Bench) -> None:
     file = bench.out / "App.AppImage"
     hosted = bench.out / "App-macos.zip"
@@ -322,6 +374,7 @@ def main() -> int:
         builds(bench)
         signs(bench)
         fetches(bench)
+        receives(bench)
         compares(bench)
     print("all passed" if bench.failures == 0 else f"{bench.failures} failed")
     return bench.failures != 0

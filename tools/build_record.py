@@ -7,6 +7,10 @@ record of each output kept, under its SHA-256. A file from anywhere else has non
 `fetch` brings such a file here from another of the maintainer's computers, over ssh, together with
 the record its build left there. The record then says which computer that was.
 
+A computer that this one cannot reach sends its file instead. `state` signs the file's record there
+with that computer's SSH key, and `receive` takes it here only with a signature by the one key that
+KEYS/COMPUTER.builder names (a public key as ssh writes it).
+
 The records lie on the same computer as the signing key. They find mistakes; they are no protection
 against someone who controls this computer, or the one a file was fetched from.
 """
@@ -49,6 +53,9 @@ def records() -> Path:
     return Path(state).expanduser() / "port-signing/builds"
 
 
+NAMESPACE = "port-build"
+"""What ssh-keygen signs a statement for, so that no other signature of that key passes as one."""
+STATEMENT = ".built.json"
 REMOTE_RECORDS = ".local/state/port-signing/builds"
 """`records` on the computer `fetch` asks, seen from its home folder."""
 
@@ -182,6 +189,46 @@ def fetch(machine: str, output: str, folder: Path) -> Record:
     if (record.name, record.size, record.sha256) != (name, file.stat().st_size, digest(file)):
         file.unlink()
         raise Refused(f"{name} did not arrive as {machine} recorded it")
+    keep(record)
+    return record
+
+
+def state(file: Path, key: Path) -> Path:
+    """This computer's signed word on a file it built, to send along with the file."""
+    kept = records() / f"{digest(file)}.json"
+    if not kept.is_file():
+        raise Refused(f"{file.name} is not a file this computer built: there is no record of it")
+    statement = file.with_name(file.name + STATEMENT)
+    signature = statement.with_name(statement.name + ".sig")
+    signature.unlink(missing_ok=True)  # ssh-keygen would ask
+    statement.write_bytes(kept.read_bytes())
+    command = ["ssh-keygen", "-Y", "sign", "-n", NAMESPACE, "-f", str(key), str(statement)]
+    if subprocess.run(command, stdin=subprocess.DEVNULL, check=False).returncode != 0:
+        raise Refused(f"{statement.name} got no signature from {key}")
+    return statement
+
+
+def receive(machine: str, file: Path, builder: Path) -> Record:
+    """Keep the record that came with `file`, when that computer's key signed it."""
+    if not builder.is_file():
+        raise Refused(f"{builder} is missing: it holds the public SSH key of {machine}")
+    statement = file.with_name(file.name + STATEMENT)
+    signature = statement.with_name(statement.name + ".sig")
+    for sent in (file, statement, signature):
+        if not sent.is_file():
+            raise Refused(f"{sent} is missing")
+    said = statement.read_bytes()
+    with tempfile.NamedTemporaryFile("w", suffix=".signers", encoding="utf-8") as signers:
+        kind, key = builder.read_text(encoding="utf-8").split()[:2]
+        signers.write(f'{machine} namespaces="{NAMESPACE}" {kind} {key}\n')
+        signers.flush()
+        command = ["ssh-keygen", "-Y", "verify", "-f", signers.name, "-I", machine]
+        command += ["-n", NAMESPACE, "-s", str(signature)]
+        if subprocess.run(command, input=said, check=False).returncode != 0:
+            raise Refused(f"{statement.name} is not signed by {machine}")
+    record = replace(Record(**json.loads(said)), machine=machine)
+    if (record.name, record.size, record.sha256) != (file.name, file.stat().st_size, digest(file)):
+        raise Refused(f"{file.name} is not the file that {machine} built")
     keep(record)
     return record
 

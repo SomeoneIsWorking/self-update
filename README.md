@@ -35,6 +35,8 @@ each package how it is vouched for:
 - `PLATFORM=FILE`: GitHub attests that the port's workflow built it (`actions/attest-build-provenance`).
 - `--built-here PLATFORM=FILE`: `build` ran the packaging command on this computer and recorded the file.
   `fetch COMPUTER FILE FOLDER` brings one that `build` made on another of your computers, with its record, over ssh.
+  A computer that cannot be reached from here (a Mac that only connects out) runs `state` on its file, which signs the
+  record with its SSH key, and sends both; `receive` takes them when the one public key kept here for it fits.
 
 In a macOS app only programs and libraries belong in `Contents/MacOS` and `Contents/Frameworks`. The signature of
 anything else there is lost when the ZIP is unpacked, and the update then fails, so `sign` refuses such a package. The

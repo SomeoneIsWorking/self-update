@@ -5,6 +5,8 @@
     release_signing.py public working
     release_signing.py build --tree REPOSITORY --output App.AppImage -- COMMAND ...
     release_signing.py fetch COMPUTER PATH/App.AppImage FOLDER
+    release_signing.py state App-macos.zip --ssh-key ~/.ssh/id_ed25519   # on a computer that builds
+    release_signing.py receive COMPUTER FOLDER/App-macos.zip            # here, once it is sent
     release_signing.py sign FOLDER --repository OWNER/REPO --product NAME --version 1.2.3 \\
         --commit SHA [--workflow .github/workflows/release.yml linux-x86_64=App.AppImage ...] \\
         [--built-here linux-x86_64=App.AppImage ...]
@@ -16,7 +18,9 @@ Each package is vouched for in the way its caller names, and never in another wh
 - PLATFORM=FILE: GitHub's build attestation says that this workflow built it from that commit.
 - --built-here PLATFORM=FILE: `build` made this very file here, from clean checkouts at the commit
   the version's tag names (build_record.py). It is signed before it is uploaded. `fetch` brings a
-  file that `build` made on another of the maintainer's computers, with its record, over ssh; `sign`
+  file that `build` made on another of the maintainer's computers, with its record, over ssh. One
+  that cannot be reached from here sends the file with what `state` writes, and `receive` takes it
+  when ~/.config/port-signing/COMPUTER.builder holds the public SSH key it was signed with. `sign`
   then reads the tag in the repository --checkout names. The signed list does not say which computer.
 
 A macOS package whose signature would not survive unpacking is refused (mac_package.py).
@@ -40,7 +44,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from build_record import Refused, build, built_here, digest, fetch
+from build_record import Refused, build, built_here, digest, fetch, receive, state
 from mac_package import check as check_mac_package
 
 KEYS = Path("~/.config/port-signing").expanduser()
@@ -214,6 +218,12 @@ def main() -> int:
     fetching.add_argument("machine")
     fetching.add_argument("output")
     fetching.add_argument("folder", type=Path)
+    stating = steps.add_parser("state")
+    stating.add_argument("file", type=Path)
+    stating.add_argument("--ssh-key", type=Path, required=True)
+    receiving = steps.add_parser("receive")
+    receiving.add_argument("machine")
+    receiving.add_argument("file", type=Path)
     signing = steps.add_parser("sign")
     signing.add_argument("folder", type=Path)
     signing.add_argument("packages", nargs="*", metavar="PLATFORM=FILE")
@@ -254,6 +264,13 @@ def take(options: argparse.Namespace) -> None:
                 print(f"signing:   with {path} at {commit}")
     elif options.step == "fetch":
         record = fetch(options.machine, options.output, options.folder)
+        print(f"signing: {record.name} was built on {record.machine} from {record.commit}")
+    elif options.step == "state":
+        statement = state(options.file, options.ssh_key.expanduser())
+        print(f"signing: {statement} and {statement.name}.sig go with {options.file.name}")
+    elif options.step == "receive":
+        builder = key_file(options.machine).with_suffix(".builder")
+        record = receive(options.machine, options.file, builder)
         print(f"signing: {record.name} was built on {record.machine} from {record.commit}")
     elif options.step == "compare":
         compare(options)
