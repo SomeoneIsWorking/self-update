@@ -26,9 +26,11 @@ set(SELF_UPDATE_SOURCES
 if(WIN32)
     list(APPEND SELF_UPDATE_SOURCES src/install_windows.cpp src/transport_winhttp.cpp)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    list(APPEND SELF_UPDATE_SOURCES src/install_linux.cpp src/transport_curl.cpp)
+    list(APPEND SELF_UPDATE_SOURCES src/install_linux.cpp src/install_posix.cpp
+        src/transport_curl.cpp)
 elseif(APPLE)
-    list(APPEND SELF_UPDATE_SOURCES src/install_none.cpp src/transport_curl.cpp)
+    list(APPEND SELF_UPDATE_SOURCES src/install_macos.cpp src/install_posix.cpp
+        src/transport_curl.cpp)
 else()
     message(FATAL_ERROR "self_update has no installer for ${CMAKE_SYSTEM_NAME} yet")
 endif()
@@ -43,6 +45,9 @@ function(self_update_library name)
     if(WIN32)
         target_link_libraries(${name} PRIVATE lucent::zip winhttp)
         target_compile_definitions(${name} PRIVATE UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+    endif()
+    if(APPLE)
+        target_link_libraries(${name} PRIVATE lucent::zip)
     endif()
     if(NOT MSVC)
         target_compile_options(${name} PRIVATE

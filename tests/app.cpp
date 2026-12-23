@@ -72,7 +72,11 @@ int run() {
   options.version = APP_VERSION;
   options.asset = word("APP_ASSET");
   options.keys = {word("APP_KEY"), word("APP_SPARE")};
+#ifdef __APPLE__
+  options.program = "app";
+#else
   options.program = "app.exe";
+#endif
   options.state_dir = word("APP_STATE");
   options.release_build = word("APP_DEVELOPER").empty();
   options.api = word("APP_API");

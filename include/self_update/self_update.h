@@ -38,7 +38,7 @@ struct Options {
   // The public keys, as minisign prints them, of which one must have signed a release: the working
   // key and the spare.
   std::vector<std::string> keys;
-  // The program's file name inside a .zip package.
+  // The program's file name inside a .zip package (on macOS the one in Contents/MacOS).
   std::string program;
   // An existing folder of the player's data, where the day of the last check is kept.
   std::filesystem::path state_dir;

@@ -9,7 +9,12 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-ELSEWHERE = ("install_windows.cpp", "install_none.cpp", "transport_winhttp.cpp", "windows_text.h")
+MAC = sys.platform == "darwin"
+ELSEWHERE = (
+    "install_windows.cpp",
+    "transport_winhttp.cpp",
+    "install_linux.cpp" if MAC else "install_macos.cpp",
+)
 
 
 def run(command: list[str]) -> None:

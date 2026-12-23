@@ -1,6 +1,6 @@
 """Whole updates against a local release server, with real minisign signatures.
 
-    python3 tests/update_test.py build            # Linux
+    python3 tests/update_test.py build            # Linux, or on a Mac macOS
     python3 tests/update_test.py build-windows    # the Windows programs, under Wine
 
 Needs `minisign` (on PATH, or named by MINISIGN).
@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -29,6 +30,19 @@ QUIET = 6
 """Looks in a row that find no process: one that hands over to the next leaves a gap."""
 CUTS = ("probed", "kept", "closed", "replaced", "watching")
 """Where a process of an update can be ended; `moved one` exists on Windows only."""
+MAC = sys.platform == "darwin"
+INNER = Path("Contents/MacOS/app")
+"""Where a macOS app holds its program."""
+
+
+def make_app(program: Path, app: Path) -> None:
+    """An .app around this program, sealed as a build seals it."""
+    (app / INNER).parent.mkdir(parents=True)
+    shutil.copy2(program, app / INNER)
+    about = {"CFBundleExecutable": INNER.name, "CFBundleIdentifier": "me.app.selfupdate"}
+    about |= {"CFBundlePackageType": "APPL", "LSUIElement": True}
+    (app / "Contents/Info.plist").write_bytes(plistlib.dumps(about))
+    subprocess.run(["codesign", "--force", "--sign", "-", str(app)], check=True)
 
 
 class Bench:
@@ -41,8 +55,11 @@ class Bench:
         self.spare = Key(self.keys, "spare")
         self.stranger = Key(self.keys, "stranger")
         self.server = Server()
-        self.asset = "App-windows.zip" if windows else "App.AppImage"
-        self.platform = "windows-x86_64" if windows else "linux-x86_64"
+        self.asset, self.platform = "App.AppImage", "linux-x86_64"
+        if windows:
+            self.asset, self.platform = "App-windows.zip", "windows-x86_64"
+        elif MAC:
+            self.asset, self.platform = "App-macos.zip", "macos-arm64"
         self.failures: list[str] = []
         self.said: list[str] = []
         self.number = 0
@@ -61,15 +78,25 @@ class Bench:
             self.program = self.install / "My App.exe"
             (self.install / "data.txt").write_text("old data")
             (self.install / "save.txt").write_text("the player's")
+        elif MAC:
+            app = self.install / "My App.app"
+            shutil.copytree(self.built("app_old").parents[2], app)
+            self.program = app / INNER
         else:
             self.program = self.install / "My App.AppImage"
-        shutil.copyfile(self.built("app_old"), self.program)
-        self.program.chmod(0o750)
+        if not MAC:
+            shutil.copyfile(self.built("app_old"), self.program)
+            self.program.chmod(0o750)
         self.server.status, self.server.broken = 200, ""
         self.server.digests, self.server.sizes = {}, {}
         self.publish("app_new")
 
     def built(self, name: str) -> Path:
+        if MAC:
+            app = self.folder / f"{name}.app"
+            if not app.exists():
+                make_app(self.build / name, app)
+            return app / INNER
         return self.build / (f"{name}.exe" if self.windows else name)
 
     def publish(self, app: str, version: str = "1.1.0", **changes: object) -> None:
@@ -81,6 +108,14 @@ class Bench:
                 archive.writestr("data.txt", "new data")
                 archive.writestr("sub/more.txt", "new file")
                 archive.writestr("app.exe", content)
+            content = package.read_bytes()
+        elif MAC:
+            package = self.here / "package.zip"
+            app = self.built(app).parents[2]
+            with zipfile.ZipFile(package, "w", zipfile.ZIP_DEFLATED) as archive:
+                for file in sorted(app.rglob("*")):
+                    if file.is_file():
+                        archive.write(file, Path("App.app") / file.relative_to(app))
             content = package.read_bytes()
         key = changes.get("key", self.working)
         assert isinstance(key, Key)
@@ -119,9 +154,9 @@ class Bench:
             except subprocess.TimeoutExpired:
                 self.process.kill()
                 self.code = self.process.wait()
-        # On Windows the new version is no child of the one that was started.
+        # On Windows and macOS the new version is no child of the one that was started.
         deadline = time.monotonic() + wait
-        quiet = 0 if self.windows else QUIET
+        quiet = 0 if self.windows or MAC else QUIET
         while quiet < QUIET and time.monotonic() < deadline:
             quiet = 0 if self.running() else quiet + 1
             time.sleep(0.1)
@@ -131,6 +166,9 @@ class Bench:
         return "Z:" + str(path).replace("/", "\\") if self.windows else str(path)
 
     def running(self) -> bool:
+        if MAC:
+            command = ["ps", "-axo", "command="]
+            return str(self.here) in subprocess.check_output(command, text=True)
         marker = str(self.here).encode()
         for process in Path("/proc").glob("[0-9]*"):
             try:
@@ -161,6 +199,9 @@ class Bench:
             )
             same = same and (self.install / "sub/more.txt").exists() == new
             same = same and (self.install / "save.txt").read_text() == "the player's"
+        elif MAC:
+            check = ["codesign", "--verify", "--strict", str(self.program.parents[2])]
+            same = same and subprocess.run(check, check=False).returncode == 0
         else:
             same = same and self.program.stat().st_mode & 0o777 == 0o750
         return same
@@ -188,7 +229,7 @@ def good_updates(bench: Bench) -> None:
         "1.1.0 current",
     )
     bench.expect("a good update", works and bench.holds("app_new"), lines)
-    if not bench.windows:
+    if not bench.windows and not MAC:
         first = lines[0].split(" pid ")[1].split()[1]
         parent = next(line for line in lines if line.startswith("1.1.0 started"))
         kept = parent.split(" pid ")[1].split()[0] == first
@@ -391,7 +432,7 @@ def main() -> int:
                 os.environ.pop(display, None)
             subprocess.run(["wine", "wineboot", "--init"], check=True, capture_output=True)
         parts = [good_updates, refused, left_alone, going_back, cut_off]
-        if not windows:
+        if not windows and not MAC:
             parts.append(no_room)
         if options.only:
             parts = [part for name in options.only for part in parts if part.__name__ == name]

@@ -9,7 +9,7 @@ A port calls only `include/self_update/self_update.h`.
 | Check, once a day, download, size and hash, the worker thread | `src/updater.cpp` |
 | The calls at a program's beginning and end | `src/startup.cpp`, `src/process_state.h` |
 | How far an update came, and what a start does about it | `src/record.*` |
-| The running copy, the working folder and its lock, probe, replace, watch, go back | `src/install.h`, `src/install_linux.cpp`, `src/install_windows.cpp`, `src/install_none.cpp` (macOS until it has one) |
+| The running copy, the working folder and its lock, probe, replace, watch, go back | `src/install.h`, `src/install_linux.cpp`, `src/install_macos.cpp`, `src/install_windows.cpp`; `src/install_posix.*` is what the first two share |
 | GitHub's release JSON, notes as plain text | `src/release.*` |
 | minisign signatures, the signed list, platform names | `src/signature.*` |
 | One HTTPS GET | `src/transport.*`, `src/transport_curl.cpp`, `src/transport_winhttp.cpp` |
