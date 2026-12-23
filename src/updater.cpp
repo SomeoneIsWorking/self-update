@@ -403,7 +403,7 @@ void Updater::check_quietly() {
 }
 
 void Updater::check_now() {
-  if (started_by_launcher() || status().step == Step::Ready) {
+  if (status().step == Step::Ready) {
     return;
   }
   Shared::begin(shared_, Step::Checking, [](Shared &own) {

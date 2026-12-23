@@ -272,6 +272,9 @@ def left_alone(bench: Bench) -> None:
     asked = bench.server.asked
     lines = bench.run("quiet", RECOMPLAUNCHER="1")
     bench.expect("started by a launcher", bench.server.asked == asked, lines)
+    lines = bench.run(RECOMPLAUNCHER="1")
+    said = has(lines, "1.0.0 available 1.1.0: the launcher brings new versions")
+    bench.expect("asked under a launcher", said and bench.holds("app_old"), lines)
     (bench.install / ".quiver-version").write_text("1.0.0")
     lines = bench.run()
     said = has(lines, "1.0.0 available 1.1.0: Quiver brings new versions")
