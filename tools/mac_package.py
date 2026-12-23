@@ -72,7 +72,8 @@ def check_unpacked(package: Path) -> None:
             raise SystemExit(f"mac package: {package.name} holds no app once it is unpacked")
         for app in apps:
             verify = ["codesign", "--verify", "--deep", "--strict", "--verbose=2", str(app)]
-            subprocess.run(verify, check=True)
+            if subprocess.run(verify, check=False).returncode != 0:
+                raise SystemExit(f"mac package: {app.name} has no valid signature once unpacked")
 
 
 def main() -> int:
