@@ -11,6 +11,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MAC = sys.platform == "darwin"
 ELSEWHERE = (
+    "android_java.cpp",
+    "install_android.cpp",
+    "transport_android.cpp",
     "install_windows.cpp",
     "transport_winhttp.cpp",
     "install_linux.cpp" if MAC else "install_macos.cpp",

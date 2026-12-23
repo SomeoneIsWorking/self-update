@@ -31,6 +31,9 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 elseif(APPLE)
     list(APPEND SELF_UPDATE_SOURCES src/install_macos.cpp src/install_posix.cpp
         src/transport_curl.cpp)
+elseif(ANDROID)
+    list(APPEND SELF_UPDATE_SOURCES src/android_java.cpp src/install_android.cpp
+        src/transport_android.cpp)
 else()
     message(FATAL_ERROR "self_update has no installer for ${CMAKE_SYSTEM_NAME} yet")
 endif()

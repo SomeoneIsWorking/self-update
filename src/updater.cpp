@@ -424,6 +424,12 @@ void Updater::update() {
 
 void Updater::restart_when_closed() {
   if (status().step == Step::Ready) {
+#ifdef __ANDROID__
+    if (const std::string refused = hand_over(this_copy()); !refused.empty()) {
+      shared_->fail(refused);
+    }
+    return;
+#endif
     ProcessState &process = process_state();
     const std::scoped_lock lock{process.mutex};
     process.restart = true;
@@ -431,6 +437,16 @@ void Updater::restart_when_closed() {
 }
 
 Status Updater::status() const {
+#ifdef __ANDROID__
+  bool handed_over = false;
+  {
+    const std::scoped_lock lock{shared_->mutex};
+    handed_over = shared_->status.step == Step::Ready;
+  }
+  if (const std::string refused = handed_over ? handed_back() : std::string{}; !refused.empty()) {
+    shared_->fail(refused);
+  }
+#endif
   const std::scoped_lock lock{shared_->mutex};
   return shared_->status;
 }

@@ -46,7 +46,7 @@ public:
 private:
   explicit Lock(std::intptr_t handle) : handle_{handle} {
   }
-  std::intptr_t handle_;
+  [[maybe_unused]] std::intptr_t handle_;
 };
 
 // An empty working folder, whatever an earlier update left in it removed. Why not, else empty.
@@ -67,6 +67,13 @@ std::string prepare(const Copy &copy, const Package &package);
 // Replaces the files and starts the new version; the lock is let go first. Returns only when that
 // failed (or, on Windows, when this process has to end), with the exit code.
 int replace_and_start(const Copy &copy, Lock lock, int code);
+
+#ifdef __ANDROID__
+// Gives the prepared package to the system, which asks the player. Why not, else empty.
+std::string hand_over(const Copy &copy);
+// Why the system did not install it, told once; empty until it says so.
+std::string handed_back();
+#endif
 
 // The parts of an update that are a process of their own.
 std::optional<int> play_role(std::string_view role, std::string_view version);

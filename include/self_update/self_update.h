@@ -33,7 +33,8 @@ struct Options {
   std::string repository;
   // This build's version, MAJOR.MINOR.PATCH.
   std::string version;
-  // The exact name of this platform's package in a release: an AppImage, or a .zip on Windows.
+  // The exact name of this platform's package in a release: an AppImage, a .zip on Windows and
+  // macOS, an APK.
   std::string asset;
   // The public keys, as minisign prints them, of which one must have signed a release: the working
   // key and the spare.
@@ -73,6 +74,12 @@ struct Status {
   std::string returned_from;
 };
 
+#ifdef __ANDROID__
+// Before startup(), with the JNIEnv of this thread and the app's Activity. False when the app was
+// built without android/java.
+bool attach_android(void *jni_env, void *activity);
+#endif
+
 // The first call in main, before anything is opened or written. Finishes or undoes an update that
 // was cut off, and answers the parts of one that run as a process of their own. A value is the exit
 // code to return at once; nothing means the program goes on.
@@ -106,7 +113,8 @@ public:
   void check_now();
   // Downloads and prepares `newest`, up to Step::Ready.
   void update();
-  // At Step::Ready: finish() replaces this version and starts the new one.
+  // At Step::Ready: finish() replaces this version and starts the new one. On Android the system
+  // asks the player at once and closes the app itself; a no comes back as Step::Failed.
   void restart_when_closed();
 
   [[nodiscard]] Status status() const;
