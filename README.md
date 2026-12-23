@@ -23,12 +23,20 @@ CMake target `self_update::self_update` (C++20). It uses your `lucent::lucent` (
 checkout at `LUCENT_ROOT`. [`include/self_update/self_update.h`](include/self_update/self_update.h) is the whole
 interface and begins with an example.
 
-On Linux the system's libcurl is loaded when a check runs, so the program starts without it.
+On Linux the system's libcurl is loaded when a check runs, so the program starts without it. A port that ships its
+own `libssl.so.3` beside the module can stop a newer system's libcurl from loading; link OpenSSL statically instead.
+Where the C++ library has no `std::format` (Ubuntu 22.04's), build Lucent with `LUCENT_FORMAT_BACKEND=fmt`.
 
 ## Signing a release
 
-`tools/release_signing.py` makes a key (`make-key`), and signs the packages of a release (`sign`) after it
-checked their GitHub build attestation. The workflow has to attest them (`actions/attest-build-provenance`).
+`tools/release_signing.py` makes a key (`make-key`) and signs the packages of a release (`sign`). The caller says for
+each package how it is vouched for:
+
+- `PLATFORM=FILE`: GitHub attests that the port's workflow built it (`actions/attest-build-provenance`).
+- `--built-here PLATFORM=FILE`: `build` ran the packaging command on this computer and recorded the file.
+
+After the upload and before publishing, `compare` checks that GitHub holds the signed files.
+[The plan](docs/plans/0001-one-updater-for-the-ports.md) has the steps for both, and for a package that comes later.
 
 ## Trying an update before a release
 

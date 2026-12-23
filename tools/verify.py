@@ -51,6 +51,7 @@ def main() -> int:
     here = [file for file in files if file.endswith(".cpp") and Path(file).name not in ELSEWHERE]
     run(["clang-tidy", "--quiet", "-p", "build", *here])
     run(["build/unit_tests"])
+    run([sys.executable, "tests/signing_test.py"])
     run([sys.executable, "tests/update_test.py", "build"])
     if options.windows:
         run([sys.executable, "tests/update_test.py", str(options.windows.resolve())])

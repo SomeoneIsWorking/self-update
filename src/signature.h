@@ -10,9 +10,10 @@
 
 namespace self_update {
 
-// Release files beside the packages.
+// Release files beside the packages. A package that joined the release later has a list of its own,
+// self-update.PLATFORM.json, so that the first list never changes while others read it.
 inline constexpr std::string_view kListName = "self-update.json";
-inline constexpr std::string_view kSignatureName = "self-update.json.minisig";
+inline constexpr std::string_view kSignatureSuffix = ".minisig";
 
 // Whether `signature` (a .minisig file) signs `text` with one of `keys`, each a public key as
 // minisign prints it. Why not, else empty.

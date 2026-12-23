@@ -98,8 +98,12 @@ class Server:
         version: str,
         packages: dict[str, tuple[str, bytes]],
         listed_version: str | None = None,
+        apart: str = "",
     ) -> None:
-        """A signed release of these packages, each a platform's file name and content."""
+        """A signed release of these packages, each a platform's file name and content.
+
+        Packages with `apart` (a platform) join the release under that platform's own list.
+        """
         listed = {
             "format": 1,
             "product": product,
@@ -116,8 +120,9 @@ class Server:
         }
         text = json.dumps(listed).encode()
         self.version = version
-        self.files = dict(packages.values())
-        self.files |= {LIST_NAME: text, f"{LIST_NAME}.minisig": key.sign(text)}
+        name = f"self-update.{apart}.json" if apart else LIST_NAME
+        self.files = (self.files if apart else {}) | dict(packages.values())
+        self.files |= {name: text, f"{name}.minisig": key.sign(text)}
 
 
 class Key:

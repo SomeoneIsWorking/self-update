@@ -125,6 +125,7 @@ class Bench:
             version,
             {self.platform: (self.asset, content)},
             str(changes.get("listed_version", version)),
+            str(changes.get("apart", "")),
         )
 
     def run(self, do: str = "update", wait: float = 40, **words: str) -> list[str]:
@@ -241,6 +242,30 @@ def good_updates(bench: Bench) -> None:
     bench.publish("app_new", key=bench.spare)
     lines = bench.run()
     bench.expect("signed with the spare key", bench.holds("app_new"), lines)
+
+
+def joined_later(bench: Bench) -> None:
+    """A package that joins a public release brings a list of its own; the first one stays."""
+
+    def others_only() -> None:
+        bench.fresh()
+        bench.server.publish(bench.working, "App", "1.1.0", {"other-x": ("Other.zip", b"other")})
+
+    others_only()
+    lines = bench.run()
+    held = has(lines, "1.0.0 failed: version 1.1.0 has no package for this system")
+    bench.expect("a release this system's package has not joined yet", held, lines)
+    others_only()
+    before = bench.server.files["self-update.json"]
+    bench.publish("app_new", apart=bench.platform)
+    lines = bench.run()
+    kept = bench.server.files["self-update.json"] == before
+    bench.expect("a package that joined later", kept and bench.holds("app_new"), lines)
+    others_only()
+    bench.publish("app_new", apart=bench.platform, key=bench.stranger)
+    lines = bench.run()
+    held = has(lines, "1.0.0 failed: the release is not signed with this project's key")
+    bench.expect("one that joined with a stranger's key", held and bench.holds("app_old"), lines)
 
 
 def refused(bench: Bench) -> None:
@@ -431,7 +456,7 @@ def main() -> int:
             for display in ("DISPLAY", "WAYLAND_DISPLAY"):
                 os.environ.pop(display, None)
             subprocess.run(["wine", "wineboot", "--init"], check=True, capture_output=True)
-        parts = [good_updates, refused, left_alone, going_back, cut_off]
+        parts = [good_updates, joined_later, refused, left_alone, going_back, cut_off]
         if not windows and not MAC:
             parts.append(no_room)
         if options.only:

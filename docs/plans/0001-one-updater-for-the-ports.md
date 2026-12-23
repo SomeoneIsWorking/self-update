@@ -116,6 +116,36 @@ entry for another port, version or system: no update.
 - Before it signs, the tool asks GitHub's build attestation whether each file came out of the port's
   own release workflow, run on exactly the commit the local tag names.
 
+### Packages built on the signing computer
+
+Decided on 2026-12-24, for the ports whose Linux and Windows packages are built on the user's PC. The key
+guards against a stolen GitHub account, and a file that is built and signed here never passed through
+GitHub, so an attestation would add nothing. The signed list says for each package how it was vouched
+for, `attested` or `built here`; the caller chooses, and one way never stands in for the other.
+
+1. `release_signing.py build --tree REPOSITORY --output FILE -- COMMAND` runs the packaging command. It
+   refuses when the file exists already, or when the tree, a submodule or a checkout git does not
+   pin (where a link leads, or at an ignored place, as the PS1 ports' `external/psxport`) holds a change or an unknown file, before the build or
+   after it. Then it keeps `~/.local/state/port-signing/builds/SHA256.json`: name, size, SHA-256, tree,
+   commit, the linked checkouts with theirs, and the command.
+2. The version is tagged on that commit. The tag may be made after the build.
+3. `sign --built-here PLATFORM=FILE` signs a file only when a record has its SHA-256, size and name, the
+   record's commit is the tag's, and the tree's origin is the repository. A downloaded file has no record.
+4. Upload to the draft, `self-update.json` and its signature with the packages.
+5. `compare` refuses when GitHub's size or digest of a signed file differs, or its tag names another commit.
+   Then the draft is published.
+
+The record lies on the same computer as the key. It finds mistakes: a dirty tree, an old file, a
+hosted one. It does not protect against someone who controls this computer.
+
+### A package that joins a public release
+
+`sign --apart` writes `self-update.PLATFORM.json`, a list for that package alone. A copy reads its own
+platform's list when there is one, else `self-update.json`. That first list is never replaced, so there
+is no moment in which the others see a wrong one. The new list and signature are uploaded first and the
+package last: until then that platform's copies are told that the version has no package for them.
+`compare` runs again at the end.
+
 What this protects against, and what not:
 
 | Case | Result |
@@ -123,11 +153,15 @@ What this protects against, and what not:
 | A stolen GitHub login or token replaces a package or publishes a release | refused by every copy: no signature |
 | A package on the draft is exchanged before it is signed | refused by the tool: no attestation for it |
 | A release is built from another commit than the tag here | refused by the tool |
+| A file from GitHub is passed off as built here, or built from changed sources | refused by the tool: no record, or none is made |
 | A signed package is offered as another port, or an old one as new | refused: product, version and platform are signed |
 | A build step or a pinned dependency is bad inside the right workflow and commit | not found: it is attested and signed |
 | The PC with the key is taken over | not protected |
 
 ## Tests
+
+`tests/signing_test.py`: both ways to vouch for a package, and each reason to refuse one, with real
+repositories and a stand-in for `gh`.
 
 `tests/update_test.py`: a local release server serves made-up releases, signed with keys of the test's
 own, to a small program that uses the module: a good update, a broken download, a wrong hash, a

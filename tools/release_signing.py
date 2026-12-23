@@ -3,20 +3,30 @@
 
     release_signing.py make-key working        # once per computer that holds a key
     release_signing.py public working
+    release_signing.py build --tree REPOSITORY --output App.AppImage -- COMMAND ...
     release_signing.py sign FOLDER --repository OWNER/REPO --product NAME --version 1.2.3 \\
-        --commit SHA --workflow .github/workflows/release.yml linux-x86_64=App.AppImage ...
+        --commit SHA [--workflow .github/workflows/release.yml linux-x86_64=App.AppImage ...] \\
+        [--built-here linux-x86_64=App.AppImage ...]
+    release_signing.py compare FOLDER --repository OWNER/REPO --version 1.2.3
     release_signing.py test-sign working FILE  # a signature to try a key with
 
-`sign` first asks GitHub's build attestation whether each package in FOLDER was built from that
-commit by that workflow, then writes self-update.json and its signature beside them. Keys lie in
-~/.config/port-signing, readable by this user only. They never go into a repository, a GitHub
-secret, a message or another computer.
+Each package is vouched for in the way its caller names, and never in another when that one fails:
+
+- PLATFORM=FILE: GitHub's build attestation says that this workflow built it from that commit.
+- --built-here PLATFORM=FILE: `build` made this very file here, from clean checkouts at the commit
+  the version's tag names (build_record.py). It is signed before it is uploaded.
+
+`sign` writes self-update.json and its signature beside the packages. With --apart it writes a list
+for each package's platform instead, for a package that joins a release already public: the list the
+others read stays as it is. `compare` comes after the upload: GitHub has to hold the signed files.
+
+Keys lie in ~/.config/port-signing, readable by this user only. They never go into a repository, a
+GitHub secret, a message or another computer.
 """
 
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -25,8 +35,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+from build_record import Refused, build, built_here, digest
+
 KEYS = Path("~/.config/port-signing").expanduser()
 LIST_NAME = "self-update.json"
+ATTESTED, BUILT_HERE = "attested", "built here"
 FORMAT = 1
 
 
@@ -81,7 +94,7 @@ def sign_file(name: str, file: Path) -> Path:
     return signature
 
 
-def built_by_us(file: Path, repository: str, commit: str, version: str, workflow: str) -> None:
+def attested(file: Path, repository: str, commit: str, version: str, workflow: str) -> None:
     """GitHub's attestation: this very file came out of this workflow, run on this commit."""
     command = ["gh", "attestation", "verify", str(file), "--repo", repository]
     command += ["--source-digest", commit, "--source-ref", f"refs/tags/v{version}"]
@@ -90,38 +103,89 @@ def built_by_us(file: Path, repository: str, commit: str, version: str, workflow
         refuse(f"{file.name} is not what {workflow} built from {commit}; nothing is signed")
 
 
-def describe(folder: Path, packages: list[str]) -> list[dict[str, object]]:
-    described = []
-    for package in packages:
-        platform, equals, name = package.partition("=")
-        file = folder / name
-        if not equals or not file.is_file():
-            refuse(f"{package} is not PLATFORM=FILE with a file in {folder}")
-        with file.open("rb") as stream:
-            digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        described.append(
-            {"platform": platform, "name": name, "size": file.stat().st_size, "sha256": digest}
-        )
-    return described
+def describe(package: str, vouched: str, options: argparse.Namespace) -> dict[str, object]:
+    platform, equals, name = package.partition("=")
+    file = options.folder / name
+    if not equals or re.fullmatch(r"[a-z0-9_-]+", platform) is None or not file.is_file():
+        refuse(f"{package} is not PLATFORM=FILE with a file in {options.folder}")
+    if vouched == ATTESTED:
+        attested(file, options.repository, options.commit, options.version, options.workflow)
+    else:
+        built_here(file, options.repository, options.commit, options.version)
+    size, sha256 = file.stat().st_size, digest(file)
+    return {
+        "platform": platform,
+        "name": name,
+        "size": size,
+        "sha256": sha256,
+        "vouched": vouched,
+    }
 
 
 def sign(options: argparse.Namespace) -> None:
     if re.fullmatch(r"[0-9a-f]{40}", options.commit) is None:
         refuse("--commit is a full commit hash")
-    described = describe(options.folder, options.packages)
-    for package in described:
-        file = options.folder / str(package["name"])
-        built_by_us(file, options.repository, options.commit, options.version, options.workflow)
-    listed = {
-        "format": FORMAT,
-        "product": options.product,
-        "version": options.version,
-        "packages": described,
+    if options.packages and not options.workflow:
+        refuse("--workflow names what built the packages GitHub attests")
+    described = [describe(package, ATTESTED, options) for package in options.packages]
+    described += [describe(package, BUILT_HERE, options) for package in options.built_here]
+    if not described:
+        refuse("no package is named")
+    if len({package["platform"] for package in described}) != len(described):
+        refuse("a platform is named twice")
+    lists = {LIST_NAME: described}
+    if options.apart:
+        lists = {f"self-update.{package['platform']}.json": [package] for package in described}
+    for name, packages in lists.items():
+        listed = {
+            "format": FORMAT,
+            "product": options.product,
+            "version": options.version,
+            "commit": options.commit,
+            "packages": packages,
+        }
+        file = options.folder / name
+        file.write_text(json.dumps(listed, indent=2) + "\n", encoding="utf-8")
+        sign_file(options.key, file)
+        print(f"signing: {name} and {name}.minisig go to the release, before the packages")
+
+
+def ask_github(*arguments: str) -> str:
+    result = subprocess.run(["gh", *arguments], capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        refuse(f"gh {arguments[0]}: {result.stderr.strip()}")
+    return result.stdout
+
+
+def compare(options: argparse.Namespace) -> None:
+    """GitHub holds the files that were signed here, under a tag that names their commit."""
+    lists = sorted(options.folder.glob("self-update*.json"))
+    if not lists:
+        refuse(f"{options.folder} holds no signed list")
+    tag = f"v{options.version}"
+    view = ("release", "view", tag, "--repo", options.repository, "--json", "assets")
+    held = {
+        asset["name"]: (asset["size"], asset["digest"])
+        for asset in json.loads(ask_github(*view))["assets"]
     }
-    file = options.folder / LIST_NAME
-    file.write_text(json.dumps(listed, indent=2) + "\n", encoding="utf-8")
-    signature = sign_file(options.key, file)
-    print(f"signing: {file} and {signature.name} go to the release beside the packages")
+    tagged = ask_github("api", f"repos/{options.repository}/commits/{tag}", "--jq", ".sha").strip()
+    for file in lists:
+        signature = file.with_name(file.name + ".minisig")
+        minisign("-V", "-q", "-P", public(options.key), "-x", str(signature), "-m", str(file))
+        listed = json.loads(file.read_text(encoding="utf-8"))
+        if listed["version"] != options.version:
+            refuse(f"{file.name} is for version {listed['version']}")
+        if listed["commit"] != tagged:
+            refuse(f"{tag} on GitHub names {tagged}, and {file.name} {listed['commit']}")
+        wanted = {package["name"]: package for package in listed["packages"]}
+        signed = {name: (package["size"], package["sha256"]) for name, package in wanted.items()}
+        for own in (file, signature):
+            signed[own.name] = (own.stat().st_size, digest(own))
+        for name, (size, sha256) in signed.items():
+            if held.get(name) != (size, f"sha256:{sha256}"):
+                refuse(f"{name} on GitHub is not the file that was signed; do not publish")
+        for name, package in wanted.items():
+            print(f"signing: GitHub holds {name} as signed ({package['vouched']})")
 
 
 def main() -> int:
@@ -132,26 +196,51 @@ def main() -> int:
     test = steps.add_parser("test-sign")
     test.add_argument("name")
     test.add_argument("file", type=Path)
+    building = steps.add_parser("build")
+    building.add_argument("--tree", type=Path, default=Path())
+    building.add_argument("--output", type=Path, action="append", required=True)
+    building.add_argument("command", nargs="+")
     signing = steps.add_parser("sign")
     signing.add_argument("folder", type=Path)
-    signing.add_argument("packages", nargs="+", metavar="PLATFORM=FILE")
+    signing.add_argument("packages", nargs="*", metavar="PLATFORM=FILE")
+    signing.add_argument("--built-here", action="append", default=[], metavar="PLATFORM=FILE")
+    signing.add_argument("--apart", action="store_true")
     signing.add_argument("--repository", required=True)
     signing.add_argument("--product", required=True)
     signing.add_argument("--version", required=True)
     signing.add_argument("--commit", required=True)
-    signing.add_argument("--workflow", required=True)
+    signing.add_argument("--workflow")
     signing.add_argument("--key", default="working")
+    comparing = steps.add_parser("compare")
+    comparing.add_argument("folder", type=Path)
+    comparing.add_argument("--repository", required=True)
+    comparing.add_argument("--version", required=True)
+    comparing.add_argument("--key", default="working")
     options = parser.parse_args()
     os.umask(0o077 if options.step == "make-key" else 0o022)
+    try:
+        take(options)
+    except Refused as why:
+        refuse(str(why))
+    return 0
+
+
+def take(options: argparse.Namespace) -> None:
     if options.step == "make-key":
         make_key(options.name)
     elif options.step == "public":
         print(public(options.name))
     elif options.step == "test-sign":
         print(sign_file(options.name, options.file))
+    elif options.step == "build":
+        for record in build(options.tree, options.output, options.command):
+            print(f"signing: {record.name} was built here from {record.commit}")
+            for path, commit in record.linked.items():
+                print(f"signing:   with {path} at {commit}")
+    elif options.step == "compare":
+        compare(options)
     else:
         sign(options)
-    return 0
 
 
 if __name__ == "__main__":

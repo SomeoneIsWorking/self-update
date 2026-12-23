@@ -282,8 +282,13 @@ void Updater::Shared::update() {
     return;
   }
   const ReleaseFile *file = release->find(options.asset);
-  const ReleaseFile *list = release->find(kListName);
-  const ReleaseFile *signature = release->find(kSignatureName);
+  const std::string own_list = "self-update." + std::string{this_platform()} + ".json";
+  const ReleaseFile *list = release->find(own_list);
+  if (list == nullptr) {
+    list = release->find(kListName);
+  }
+  const ReleaseFile *signature =
+      list != nullptr ? release->find(list->name + std::string{kSignatureSuffix}) : nullptr;
   if (file == nullptr) {
     fail("version " + release->version + " has no package for this system");
     return;

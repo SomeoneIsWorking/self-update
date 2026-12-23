@@ -1,0 +1,233 @@
+"""How packages are vouched for before they are signed, with a real key and real repositories.
+
+GitHub is a small `gh` on PATH that knows the digests it is told: the attested ones and the
+release's. Needs `minisign`, as signing does.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+TOOL = Path(__file__).resolve().parents[1] / "tools/release_signing.py"
+GH = """#!{python}
+import hashlib, json, pathlib, sys
+told = json.loads(pathlib.Path({told!r}).read_text())
+if sys.argv[1] == "attestation":
+    digest = hashlib.sha256(pathlib.Path(sys.argv[3]).read_bytes()).hexdigest()
+    sys.exit(digest not in told["attested"])
+if sys.argv[1] == "api":
+    print(told["tag"])
+else:
+    print(json.dumps({{"assets": told["assets"]}}))
+"""
+
+
+class Bench:
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+        self.failures = 0
+        self.told: dict = {"attested": [], "assets": [], "tag": ""}
+        (folder / "bin").mkdir()
+        program = folder / "bin/gh"
+        program.write_text(GH.format(python=sys.executable, told=str(folder / "told")))
+        program.chmod(0o755)
+        self.environment = dict(
+            os.environ,
+            HOME=str(folder),
+            XDG_STATE_HOME=str(folder / "state"),
+            PATH=f"{folder / 'bin'}:{os.environ['PATH']}",
+            GIT_CONFIG_GLOBAL=str(folder / "gitconfig"),
+            GIT_CONFIG_NOSYSTEM="1",
+        )
+        (folder / "gitconfig").write_text(
+            '[user]\nname = Test\nemail = test@example.invalid\n[protocol "file"]\nallow = always\n'
+        )
+        self.engine = self.repository("engine")
+        self.module = self.repository("module")
+        self.tree = self.repository("app")
+        self.git(self.tree, "submodule", "add", "-q", str(self.module), "module")
+        (self.tree / ".gitignore").write_text("/out/\n/engine\n/plain\n")
+        (self.tree / "engine").symlink_to(self.engine)
+        self.plain = self.repository("app/plain")
+        self.commit = self.save(self.tree)
+        self.out = self.tree / "out"
+        self.out.mkdir()
+        self.expect("a key is made", self.tool("make-key", "working"), "")
+
+    def git(self, tree: Path, *arguments: str) -> str:
+        command = ["git", "-C", str(tree), *arguments]
+        return subprocess.run(
+            command, env=self.environment, check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    def save(self, tree: Path) -> str:
+        self.git(tree, "add", "-A")
+        self.git(tree, "commit", "-q", "--allow-empty", "-m", "work")
+        return self.git(tree, "rev-parse", "HEAD")
+
+    def repository(self, name: str) -> Path:
+        tree = self.folder / name
+        tree.mkdir()
+        self.git(tree, "init", "-q")
+        self.git(tree, "remote", "add", "origin", f"https://github.com/me/{name}.git")
+        (tree / "source").write_text(name)
+        self.save(tree)
+        return tree
+
+    def tool(self, *arguments: str) -> tuple[int, str]:
+        self.told["tag"] = self.told["tag"] or self.commit
+        (self.folder / "told").write_text(json.dumps(self.told))
+        command = [sys.executable, str(TOOL), *arguments]
+        done = subprocess.run(command, env=self.environment, capture_output=True, text=True)
+        return done.returncode, done.stdout + done.stderr
+
+    def build(self, name: str, script: str | None = None) -> tuple[int, str]:
+        output = str(self.out / name)
+        script = script or f"import pathlib; pathlib.Path({output!r}).write_text({name!r})"
+        built = ["--output", output, "--", sys.executable, "-c", script]
+        return self.tool("build", "--tree", str(self.tree), *built)
+
+    def sign(self, *packages: str, commit: str = "", version: str = "1.0.0") -> tuple[int, str]:
+        about = ["--repository", "me/app", "--product", "App", "--version", version]
+        about += ["--commit", commit or self.commit, "--workflow", "release.yml"]
+        return self.tool("sign", str(self.out), *about, *packages)
+
+    def listed(self, name: str = "self-update.json") -> dict[str, str]:
+        packages = json.loads((self.out / name).read_text())["packages"]
+        return {package["name"]: package["vouched"] for package in packages}
+
+    def upload(self) -> None:
+        """GitHub holds what lies in the folder now."""
+        self.told["assets"] = [
+            {
+                "name": file.name,
+                "size": file.stat().st_size,
+                "digest": "sha256:" + hashlib.sha256(file.read_bytes()).hexdigest(),
+            }
+            for file in self.out.iterdir()
+        ]
+
+    def compare(self) -> tuple[int, str]:
+        return self.tool("compare", str(self.out), "--repository", "me/app", "--version", "1.0.0")
+
+    def expect(self, name: str, answer: tuple[int, str], refusal: str, also: bool = True) -> None:
+        """Refused with these words, or done when there are none."""
+        status, said = answer
+        holds = also and (status == 0 if not refusal else status != 0 and refusal in said)
+        print(f"{'ok  ' if holds else 'FAIL'} {name}")
+        if not holds:
+            self.failures += 1
+            print(f"     exit {status}: {said}")
+
+
+def builds(bench: Bench) -> None:
+    (bench.tree / "source").write_text("changed")
+    bench.expect("a changed file", bench.build("A"), "is not clean")
+    bench.git(bench.tree, "checkout", "-q", "source")
+    (bench.tree / "new").write_text("new")
+    bench.expect("a file git does not know", bench.build("A"), "is not clean")
+    (bench.tree / "new").unlink()
+    (bench.tree / "module/source").write_text("changed")
+    bench.expect("a changed submodule", bench.build("A"), "is not clean")
+    bench.git(bench.tree / "module", "checkout", "-q", "source")
+    (bench.engine / "source").write_text("changed")
+    bench.expect("a changed checkout behind a link", bench.build("A"), "engine is not clean")
+    bench.git(bench.engine, "checkout", "-q", "source")
+    (bench.plain / "source").write_text("changed")
+    bench.expect("a changed checkout at an ignored place", bench.build("A"), "plain is not clean")
+    bench.git(bench.plain, "checkout", "-q", "source")
+    dirty = f"open({str(bench.tree / 'source')!r}, 'a').write('x'); open('A', 'w')"
+    bench.expect("a build that changes its sources", bench.build("A", dirty), "is not clean")
+    bench.git(bench.tree, "checkout", "-q", "source")
+    bench.expect("a build that fails", bench.build("A", "raise SystemExit(3)"), "failed")
+    bench.expect("a build that makes nothing", bench.build("A", "pass"), "did not make")
+    (bench.out / "A").write_text("from elsewhere")
+    bench.expect("an output that was there before", bench.build("A"), "is there already")
+    (bench.out / "A").unlink()
+    answer = bench.build("App.AppImage")
+    others = [bench.git(tree, "rev-parse", "HEAD") for tree in (bench.engine, bench.plain)]
+    bench.expect("a clean build", answer, "", all(commit in answer[1] for commit in others))
+
+
+def signs(bench: Bench) -> None:
+    local = ["--built-here", "linux-x86_64=App.AppImage"]
+    bench.expect("no tag", bench.sign(*local), "refs/tags/v1.0.0")
+    bench.git(bench.tree, "tag", "v1.0.0")
+    answer = bench.sign(*local)
+    bench.expect("a file built here", answer, "", bench.listed() == {"App.AppImage": "built here"})
+
+    hosted = bench.out / "App-macos.zip"
+    hosted.write_text("built by GitHub")
+    mac = "macos-arm64=App-macos.zip"
+    bench.expect("a hosted file called local", bench.sign("--built-here", mac), "no record of it")
+    bench.expect("a hosted file without attestation", bench.sign(mac), "is not what release.yml")
+    bench.expect("a local file called hosted", bench.sign(local[1]), "is not what release.yml")
+    bench.told["attested"] = [hashlib.sha256(hosted.read_bytes()).hexdigest()]
+    answer = bench.sign(mac, *local)
+    both = {"App-macos.zip": "attested", "App.AppImage": "built here"}
+    bench.expect("a mixed release", answer, "", bench.listed() == both)
+
+    file = bench.out / "App.AppImage"
+    built = file.read_bytes()
+    file.write_bytes(built + b"x")
+    bench.expect("a file changed after its build", bench.sign(*local), "no record of it")
+    file.write_text("downloaded")
+    bench.expect("a downloaded file of the same name", bench.sign(*local), "no record of it")
+    file.write_bytes(built)
+    copy = bench.out / "Other.AppImage"
+    copy.write_bytes(built)
+    renamed = bench.sign("--built-here", "linux-x86_64=Other.AppImage")
+    bench.expect("a built file under another name", renamed, "not what its build record describes")
+    copy.unlink()
+
+    later = bench.save(bench.tree)
+    bench.expect("another commit", bench.sign(*local, commit=later), "was built from")
+    bench.git(bench.tree, "tag", "v1.1.0")
+    bench.expect("another version's tag", bench.sign(*local, version="1.1.0"), "the tag v1.1.0")
+
+
+def compares(bench: Bench) -> None:
+    file = bench.out / "App.AppImage"
+    hosted = bench.out / "App-macos.zip"
+    content = hosted.read_bytes()
+    hosted.unlink()
+    bench.expect("Linux alone", bench.sign("--built-here", "linux-x86_64=App.AppImage"), "")
+    bench.upload()
+    bench.expect("the uploaded files", bench.compare(), "")
+    first = (bench.out / "self-update.json").read_bytes()
+    hosted.write_bytes(content)
+    answer = bench.sign("--apart", "macos-arm64=App-macos.zip")
+    same = (bench.out / "self-update.json").read_bytes() == first
+    own = same and bench.listed("self-update.macos-arm64.json") == {"App-macos.zip": "attested"}
+    bench.expect("a Mac file that comes later", answer, "", own)
+    bench.expect("before it is uploaded", bench.compare(), "is not the file that was signed")
+    bench.upload()
+    bench.expect("after it is uploaded", bench.compare(), "")
+    bench.told["tag"] = "0" * 40
+    bench.expect("a tag moved on GitHub", bench.compare(), "on GitHub names")
+    bench.told["tag"] = bench.commit
+    built = file.read_bytes()
+    file.write_bytes(built + b"x")
+    bench.upload()
+    file.write_bytes(built)
+    bench.expect("a file exchanged on GitHub", bench.compare(), "App.AppImage on GitHub is not")
+
+
+def main() -> int:
+    with tempfile.TemporaryDirectory(prefix="self-update-signing-") as folder:
+        bench = Bench(Path(folder).resolve())
+        builds(bench)
+        signs(bench)
+        compares(bench)
+    print("all passed" if bench.failures == 0 else f"{bench.failures} failed")
+    return bench.failures != 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
