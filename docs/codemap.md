@@ -1,0 +1,18 @@
+# Codemap
+
+`updater` and `startup` call `install`, `release`, `signature`, `transport` and `record`; none of those calls back.
+A port calls only `include/self_update/self_update.h`.
+
+| Responsibility | Where |
+| --- | --- |
+| The interface: options, status, the calls in `main` | `include/self_update/self_update.h` |
+| Check, once a day, download, size and hash, the worker thread | `src/updater.cpp` |
+| The calls at a program's beginning and end | `src/startup.cpp`, `src/process_state.h` |
+| How far an update came, and what a start does about it | `src/record.*` |
+| The running copy, the working folder and its lock, probe, replace, watch, go back | `src/install.h`, `src/install_linux.cpp`, `src/install_windows.cpp` |
+| GitHub's release JSON, notes as plain text | `src/release.*` |
+| minisign signatures, the signed list, platform names | `src/signature.*` |
+| One HTTPS GET | `src/transport.*`, `src/transport_curl.cpp`, `src/transport_winhttp.cpp` |
+| Making keys, signing a release, build attestation | `tools/release_signing.py` |
+| Whole updates against a local server | `tests/update_test.py`, `tests/app.cpp`, `tests/checkpoint.cpp` |
+| Ed25519 and BLAKE2b (Monocypher 4.0.3, unchanged) | `third_party/monocypher` |

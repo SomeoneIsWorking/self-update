@@ -1,0 +1,39 @@
+# self-update
+
+Lets a native program find a newer release of itself on GitHub, install it and start it, when the
+player asks for it. For games and other single programs shipped as an AppImage (Linux) or a ZIP
+(Windows); macOS and Android are planned.
+
+- A check on a thread of its own, at most once a day by itself.
+- Every release is signed with a key that is not on GitHub (minisign's format). Without a right
+  signature nothing is installed.
+- The new version is started once before anything is replaced, and its first real start is watched.
+  One that does not work is replaced by the old one again.
+- An update can be cut off at any point; the next start puts things right.
+- Nothing is drawn or asked: the program shows the status in its own menu.
+- Copies that a launcher, Flatpak or Snap looks after are left alone.
+
+How it works, step by step, and what it does not protect against:
+[docs/plans/0001](docs/plans/0001-one-updater-for-the-ports.md).
+
+## Use
+
+CMake target `self_update::self_update` (C++20). It uses your `lucent::lucent` (and
+`lucent::zip` on Windows) when they exist, else the [Lucent](https://github.com/SomeoneIsWorking/lucent)
+checkout at `LUCENT_ROOT`. [`include/self_update/self_update.h`](include/self_update/self_update.h) is the whole
+interface and begins with an example.
+
+On Linux the system's libcurl is loaded when a check runs, so the program starts without it.
+
+## Signing a release
+
+`tools/release_signing.py` makes a key (`make-key`), and signs the packages of a release (`sign`) after it
+checked their GitHub build attestation. The workflow has to attest them (`actions/attest-build-provenance`).
+
+## Tests
+
+`python3 tools/verify.py` checks format, builds, runs clang-tidy, the unit tests, and whole updates against a
+local release server, cut off at every step. With `--windows DIR` it also does the updates with a Windows
+build, under Wine. It needs `minisign`.
+
+Built with AI assistance (Claude and other LLMs).

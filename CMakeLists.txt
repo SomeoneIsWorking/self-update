@@ -1,0 +1,82 @@
+cmake_minimum_required(VERSION 3.20)
+project(self_update VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+# The consumer's own Lucent is used when it exists, else the shared checkout. The ZIP reader is
+# needed where packages are archives.
+if(NOT TARGET lucent::lucent)
+    set(LUCENT_ROOT "$ENV{HOME}/repo/lucent" CACHE PATH "Shared Lucent checkout")
+    set(LUCENT_BUILD_ZIP ON CACHE BOOL "" FORCE)
+    add_subdirectory("${LUCENT_ROOT}" "${CMAKE_BINARY_DIR}/lucent" EXCLUDE_FROM_ALL)
+endif()
+
+set(SELF_UPDATE_SOURCES
+    src/record.cpp
+    src/release.cpp
+    src/signature.cpp
+    src/startup.cpp
+    src/transport.cpp
+    src/updater.cpp
+    third_party/monocypher/monocypher.c
+    third_party/monocypher/monocypher-ed25519.c)
+if(WIN32)
+    list(APPEND SELF_UPDATE_SOURCES src/install_windows.cpp src/transport_winhttp.cpp)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    list(APPEND SELF_UPDATE_SOURCES src/install_linux.cpp src/transport_curl.cpp)
+else()
+    message(FATAL_ERROR "self_update has no installer for ${CMAKE_SYSTEM_NAME} yet")
+endif()
+
+function(self_update_library name)
+    add_library(${name} STATIC ${SELF_UPDATE_SOURCES})
+    target_include_directories(${name}
+        PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        PRIVATE src)
+    target_include_directories(${name} SYSTEM PRIVATE third_party/monocypher)
+    target_link_libraries(${name} PUBLIC lucent::lucent PRIVATE ${CMAKE_DL_LIBS})
+    if(WIN32)
+        target_link_libraries(${name} PRIVATE lucent::zip winhttp)
+        target_compile_definitions(${name} PRIVATE UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+    endif()
+    if(NOT MSVC)
+        target_compile_options(${name} PRIVATE
+            $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra -Wpedantic>)
+    endif()
+endfunction()
+
+self_update_library(self_update)
+add_library(self_update::self_update ALIAS self_update)
+
+if(PROJECT_IS_TOP_LEVEL)
+    # The tests' library can be cut off at a named step.
+    self_update_library(self_update_cut)
+    target_sources(self_update_cut PRIVATE tests/checkpoint.cpp)
+    target_compile_definitions(self_update_cut PUBLIC SELF_UPDATE_CHECKPOINTS)
+
+    # One small program in the versions a release can turn out to be.
+    function(test_app name version kind)
+        add_executable(${name} tests/app.cpp)
+        target_link_libraries(${name} PRIVATE self_update_cut)
+        target_compile_definitions(${name} PRIVATE APP_VERSION="${version}" APP_${kind})
+        if(WIN32)
+            target_link_options(${name} PRIVATE -static)
+        endif()
+    endfunction()
+    test_app(app_old 1.0.0 WORKS)
+    test_app(app_new 1.1.0 WORKS)
+    test_app(app_ends 1.1.0 ENDS)
+    test_app(app_mute 1.1.0 MUTE)
+    test_app(app_liar 1.2.0 WORKS)
+
+    add_executable(unit_tests tests/unit_tests.cpp)
+    target_link_libraries(unit_tests PRIVATE self_update)
+    target_include_directories(unit_tests PRIVATE src)
+    if(NOT CMAKE_CROSSCOMPILING)
+        enable_testing()
+        add_test(NAME unit_tests COMMAND unit_tests)
+    endif()
+endif()
