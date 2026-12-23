@@ -11,12 +11,14 @@
 #include "lucent/zip.h"
 
 #include <fcntl.h>
+#include <libproc.h>
 #include <mach-o/dyld.h>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <sys/xattr.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <chrono>
@@ -165,6 +167,24 @@ int go_back(const Copy &copy, const Record &record) {
   return opened && ended_well(*opened) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
+// Whether a program inside this app runs. `open` can lose sight of one that it started.
+bool runs(const fs::path &app) {
+  constexpr std::size_t kSpare = 64; // processes that start between the two calls
+  const int count = proc_listallpids(nullptr, 0);
+  if (count <= 0) {
+    return false;
+  }
+  std::vector<pid_t> all(static_cast<std::size_t>(count) + kSpare);
+  const int listed = proc_listallpids(all.data(), static_cast<int>(all.size() * sizeof(pid_t)));
+  all.resize(static_cast<std::size_t>(std::max(listed, 0)));
+  const std::string inside = (app / "").string();
+  return std::ranges::any_of(all, [&inside](pid_t process) {
+    std::array<char, PROC_PIDPATHINFO_MAXSIZE> path{};
+    return proc_pidpath(process, path.data(), path.size()) > 0 &&
+           std::string_view{path.data()}.starts_with(inside);
+  });
+}
+
 int watch(const Copy &copy) {
   const auto parent = static_cast<pid_t>(std::strtol(environment(kParent).c_str(), nullptr, 10));
   set_environment(kParent, {});
@@ -181,6 +201,9 @@ int watch(const Copy &copy) {
   checkpoint("watching");
   if (const std::optional<pid_t> game = open_app(copy.program, true)) {
     ended_well(*game);
+  }
+  while (read_record(copy.work) && runs(copy.program)) {
+    std::this_thread::sleep_for(kPoll);
   }
   if (!read_record(copy.work)) {
     return EXIT_SUCCESS;
