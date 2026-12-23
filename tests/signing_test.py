@@ -12,6 +12,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
 TOOL = Path(__file__).resolve().parents[1] / "tools/release_signing.py"
@@ -26,6 +27,26 @@ if sys.argv[1] == "api":
 else:
     print(json.dumps({{"assets": told["assets"]}}))
 """
+
+
+PROGRAM = b"\xcf\xfa\xed\xfe program"
+MAC_APP = {
+    "App.app/Contents/Info.plist": b"<plist/>",
+    "App.app/Contents/MacOS/App": PROGRAM,
+    "App.app/Contents/MacOS/Helper.app/Contents/Info.plist": b"<plist/>",
+    "App.app/Contents/Frameworks/libown.1.dylib": b"\xca\xfe\xba\xbe library",
+    "App.app/Contents/Frameworks/Own.framework/Resources/Info.plist": b"<plist/>",
+    "App.app/Contents/Resources/readme.txt": b"read me",
+}
+
+
+def mac_package(file: Path, added: dict[str, bytes]) -> None:
+    with zipfile.ZipFile(file, "w") as archive:
+        for name, content in (MAC_APP | added).items():
+            archive.writestr(name, content)
+        link = zipfile.ZipInfo("App.app/Contents/Frameworks/libown.dylib")
+        link.external_attr = 0o120755 << 16
+        archive.writestr(link, "libown.1.dylib")
 
 
 class Bench:
@@ -163,7 +184,7 @@ def signs(bench: Bench) -> None:
     bench.expect("a file built here", answer, "", bench.listed() == {"App.AppImage": "built here"})
 
     hosted = bench.out / "App-macos.zip"
-    hosted.write_text("built by GitHub")
+    mac_package(hosted, {})
     mac = "macos-arm64=App-macos.zip"
     bench.expect("a hosted file called local", bench.sign("--built-here", mac), "no record of it")
     bench.expect("a hosted file without attestation", bench.sign(mac), "is not what release.yml")
@@ -172,6 +193,23 @@ def signs(bench: Bench) -> None:
     answer = bench.sign(mac, *local)
     both = {"App-macos.zip": "attested", "App.AppImage": "built here"}
     bench.expect("a mixed release", answer, "", bench.listed() == both)
+
+    whole = hosted.read_bytes()
+    for name, added in (
+        ("a text file beside a Mac program", {"App.app/Contents/MacOS/notes.txt": b"text"}),
+        ("a text file among a Mac app's libraries", {"App.app/Contents/Frameworks/a": b"text"}),
+        (
+            "a text file in a Mac app's inner app",
+            {"App.app/Contents/MacOS/H.app/Contents/MacOS/a": b""},
+        ),
+    ):
+        mac_package(hosted, added)
+        bench.told["attested"].append(hashlib.sha256(hosted.read_bytes()).hexdigest())
+        bench.expect(name, bench.sign(mac), f"among its code: {next(iter(added))}")
+    hosted.write_bytes(b"no archive")
+    bench.told["attested"].append(hashlib.sha256(hosted.read_bytes()).hexdigest())
+    bench.expect("a Mac package that is no ZIP", bench.sign(mac), "is no macOS package")
+    hosted.write_bytes(whole)
 
     file = bench.out / "App.AppImage"
     built = file.read_bytes()

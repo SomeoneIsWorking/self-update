@@ -16,6 +16,8 @@ Each package is vouched for in the way its caller names, and never in another wh
 - --built-here PLATFORM=FILE: `build` made this very file here, from clean checkouts at the commit
   the version's tag names (build_record.py). It is signed before it is uploaded.
 
+A macOS package whose signature would not survive unpacking is refused (mac_package.py).
+
 `sign` writes self-update.json and its signature beside the packages. With --apart it writes a list
 for each package's platform instead, for a package that joins a release already public: the list the
 others read stays as it is. `compare` comes after the upload: GitHub has to hold the signed files.
@@ -36,6 +38,7 @@ import sys
 from pathlib import Path
 
 from build_record import Refused, build, built_here, digest
+from mac_package import check as check_mac_package
 
 KEYS = Path("~/.config/port-signing").expanduser()
 LIST_NAME = "self-update.json"
@@ -112,6 +115,8 @@ def describe(package: str, vouched: str, options: argparse.Namespace) -> dict[st
         attested(file, options.repository, options.commit, options.version, options.workflow)
     else:
         built_here(file, options.repository, options.commit, options.version)
+    if platform.startswith("macos") and (refusal := check_mac_package(file)):
+        refuse(f"{refusal}; nothing is signed")
     size, sha256 = file.stat().st_size, digest(file)
     return {
         "platform": platform,

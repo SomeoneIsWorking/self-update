@@ -35,6 +35,11 @@ each package how it is vouched for:
 - `PLATFORM=FILE`: GitHub attests that the port's workflow built it (`actions/attest-build-provenance`).
 - `--built-here PLATFORM=FILE`: `build` ran the packaging command on this computer and recorded the file.
 
+In a macOS app only programs and libraries belong in `Contents/MacOS` and `Contents/Frameworks`. The signature of
+anything else there is lost when the ZIP is unpacked, and the update then fails, so `sign` refuses such a package. The
+build on a Mac runs `tools/mac_package.py ZIP` on the finished ZIP: it also unpacks it with plain `unzip` and has
+`codesign` verify the app.
+
 After the upload and before publishing, `compare` checks that GitHub holds the signed files.
 [The plan](docs/plans/0001-one-updater-for-the-ports.md) has the steps for both, and for a package that comes later.
 
