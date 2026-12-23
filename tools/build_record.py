@@ -4,8 +4,11 @@
 after it, the outputs exist and the checkouts are still clean at the same commits. Only then is a
 record of each output kept, under its SHA-256. A file from anywhere else has none.
 
+`fetch` brings such a file here from another of the maintainer's computers, over ssh, together with
+the record its build left there. The record then says which computer that was.
+
 The records lie on the same computer as the signing key. They find mistakes; they are no protection
-against someone who controls this computer.
+against someone who controls this computer, or the one a file was fetched from.
 """
 
 from __future__ import annotations
@@ -13,8 +16,11 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
+import shlex
 import subprocess
-from dataclasses import asdict, dataclass
+import tempfile
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 
@@ -32,11 +38,19 @@ class Record:
     linked: dict[str, str]
     """Other checkouts in the tree or linked from it, which git does not pin: path to commit."""
     command: list[str]
+    origin: str = ""
+    """The repository the tree came from; records from before 2026-12-24 do not say."""
+    machine: str = ""
+    """What ssh calls the computer that built it, when `fetch` brought it from another."""
 
 
 def records() -> Path:
     state = os.environ.get("XDG_STATE_HOME") or "~/.local/state"
     return Path(state).expanduser() / "port-signing/builds"
+
+
+REMOTE_RECORDS = ".local/state/port-signing/builds"
+"""`records` on the computer `fetch` asks, seen from its home folder."""
 
 
 def digest(file: Path) -> str:
@@ -97,6 +111,16 @@ def sources(tree: Path) -> dict[str, str]:
     return commits
 
 
+def origin_of(tree: Path) -> str:
+    return git(tree, "remote", "get-url", "origin").strip().removesuffix(".git")
+
+
+def keep(record: Record) -> None:
+    records().mkdir(parents=True, exist_ok=True)
+    text = json.dumps(asdict(record), indent=2) + "\n"
+    (records() / f"{record.sha256}.json").write_text(text, encoding="utf-8")
+
+
 def build(tree: Path, outputs: list[Path], command: list[str]) -> list[Record]:
     tree = Path(git(tree, "rev-parse", "--show-toplevel").strip())
     for output in outputs:
@@ -114,17 +138,60 @@ def build(tree: Path, outputs: list[Path], command: list[str]) -> list[Record]:
         linked = {path: commit for path, commit in before.items() if path != str(tree)}
         size = output.stat().st_size
         made.append(
-            Record(output.name, size, digest(output), str(tree), before[str(tree)], linked, command)
+            Record(
+                name=output.name,
+                size=size,
+                sha256=digest(output),
+                tree=str(tree),
+                commit=before[str(tree)],
+                linked=linked,
+                command=command,
+                origin=origin_of(tree),
+            )
         )
-    records().mkdir(parents=True, exist_ok=True)
     for record in made:
-        text = json.dumps(asdict(record), indent=2) + "\n"
-        (records() / f"{record.sha256}.json").write_text(text, encoding="utf-8")
+        keep(record)
     return made
 
 
-def built_here(file: Path, repository: str, commit: str, version: str) -> Record:
-    """The record of this very file, built from the commit that the version's tag names."""
+def ask(machine: str, *command: str, into: Path | None = None) -> str:
+    """What a command says on another of the maintainer's computers, or its output as a file."""
+    words = ["ssh", "-o", "BatchMode=yes", "--", machine, shlex.join(command)]
+    with into.open("xb") if into else tempfile.TemporaryFile() as stream:
+        done = subprocess.run(words, stdin=subprocess.DEVNULL, stdout=stream, check=False)
+        if done.returncode != 0:
+            raise Refused(f"{machine} does not answer {shlex.join(command)}")
+        if into:
+            return ""
+        stream.seek(0)
+        return stream.read().decode()
+
+
+def fetch(machine: str, output: str, folder: Path) -> Record:
+    """A file that `build` made on that computer, with the record kept there."""
+    name = Path(output).name
+    file = folder / name
+    if file.exists():
+        raise Refused(f"{file} is there already")
+    sha256 = ask(machine, "sha256sum", "--", output).split()[0].lstrip("\\")
+    if re.fullmatch(r"[0-9a-f]{64}", sha256) is None:
+        raise Refused(f"{machine} names no SHA-256 of {output}")
+    text = ask(machine, "cat", "--", f"{REMOTE_RECORDS}/{sha256}.json")
+    record = replace(Record(**json.loads(text)), machine=machine)
+    ask(machine, "cat", "--", output, into=file)
+    if (record.name, record.size, record.sha256) != (name, file.stat().st_size, digest(file)):
+        file.unlink()
+        raise Refused(f"{name} did not arrive as {machine} recorded it")
+    keep(record)
+    return record
+
+
+def built_here(
+    file: Path, repository: str, commit: str, version: str, checkout: Path | None = None
+) -> Record:
+    """The record of this very file, built from the commit that the version's tag names.
+
+    The tag is read in `checkout`, or else in the tree the file was built in."""
     sha256 = digest(file)
     kept = records() / f"{sha256}.json"
     if not kept.is_file():
@@ -134,11 +201,17 @@ def built_here(file: Path, repository: str, commit: str, version: str) -> Record
         raise Refused(f"{file.name} is not what its build record describes")
     if record.commit != commit:
         raise Refused(f"{file.name} was built from {record.commit}, not from {commit}")
-    tree = Path(record.tree)
+    if record.machine and not record.origin:
+        raise Refused(f"{file.name} was built on {record.machine} by a tool that is too old")
+    if record.machine and checkout is None:
+        raise Refused(
+            f"{file.name} was built on {record.machine}: --checkout says where its tag is"
+        )
+    tree = checkout or Path(record.tree)
     tagged = git(tree, "rev-parse", f"refs/tags/v{version}^{{commit}}").strip()
     if tagged != commit:
         raise Refused(f"the tag v{version} names {tagged}, not {commit}")
-    origin = git(tree, "remote", "get-url", "origin").strip().removesuffix(".git")
-    if not origin.endswith((f"/{repository}", f":{repository}")):
-        raise Refused(f"{file.name} was built from {origin}, not from {repository}")
+    for origin in filter(None, (record.origin, origin_of(tree))):
+        if not origin.endswith((f"/{repository}", f":{repository}")):
+            raise Refused(f"{file.name} was built from {origin}, not from {repository}")
     return record

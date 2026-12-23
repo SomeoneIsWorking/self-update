@@ -49,6 +49,16 @@ def mac_package(file: Path, added: dict[str, bytes]) -> None:
         archive.writestr(link, "libown.1.dylib")
 
 
+SSH = """#!{python}
+import os, subprocess, sys
+host, command = sys.argv[-2:]
+home = {far!r}
+if host != "builder":
+    sys.exit(255)
+sys.exit(subprocess.run(command, shell=True, cwd=home, env=dict(os.environ, HOME=home)).returncode)
+"""
+
+
 class Bench:
     def __init__(self, folder: Path) -> None:
         self.folder = folder
@@ -57,6 +67,9 @@ class Bench:
         (folder / "bin").mkdir()
         program = folder / "bin/gh"
         program.write_text(GH.format(python=sys.executable, told=str(folder / "told")))
+        program.chmod(0o755)
+        program = folder / "bin/ssh"
+        program.write_text(SSH.format(python=sys.executable, far=str(folder / "far")))
         program.chmod(0o755)
         self.environment = dict(
             os.environ,
@@ -230,6 +243,52 @@ def signs(bench: Bench) -> None:
     bench.expect("another version's tag", bench.sign(*local, version="1.1.0"), "the tag v1.1.0")
 
 
+def fetches(bench: Bench) -> None:
+    """The other computer is a home folder of its own, behind a program named ssh."""
+    far = bench.folder / "far"
+    kept = far / ".local/state/port-signing/builds"
+    kept.mkdir(parents=True)
+    made = far / "made/Far app.AppImage"
+    made.parent.mkdir()
+    here = bench.folder / "state"
+    bench.environment["XDG_STATE_HOME"] = str(far / ".local/state")
+    script = f"import pathlib; pathlib.Path({str(made)!r}).write_text('far')"
+    output = ["--output", str(made), "--", sys.executable, "-c", script]
+    commit = bench.git(bench.tree, "rev-parse", "HEAD")
+    bench.expect("a build elsewhere", bench.tool("build", "--tree", str(bench.tree), *output), "")
+    bench.environment["XDG_STATE_HOME"] = str(here)
+
+    fetch = ("fetch", "builder", "made/Far app.AppImage", str(bench.out))
+    package = ("--built-here", "linux-x86_64=Far app.AppImage")
+    file = bench.out / made.name
+    file.write_bytes(made.read_bytes())
+    said = bench.sign(*package, commit=commit, version="1.1.0")
+    bench.expect("a copy without its record", said, "no record of it")
+    bench.expect("a file that is here already", bench.tool(*fetch), "is there already")
+    file.unlink()
+    bench.expect(
+        "a computer that is away", bench.tool("fetch", "gone", *fetch[2:]), "gone does not"
+    )
+    bench.expect("a file fetched with its record", bench.tool(*fetch), "")
+    said = bench.sign(*package, commit=commit, version="1.1.0")
+    bench.expect("a fetched file without a checkout", said, "--checkout says where")
+    checkout = ("--checkout", str(bench.tree))
+    said = bench.sign(*package, *checkout, commit=commit, version="1.1.0")
+    named = "was built on builder" in said[1] and "builder" not in (
+        bench.out / "self-update.json"
+    ).read_text(encoding="utf-8")
+    bench.expect("a fetched file, its computer said here alone", said, "", named)
+    said = bench.sign(*package, *checkout, commit=commit)
+    bench.expect("a fetched file under another version", said, "the tag v1.0.0")
+    other = ("--checkout", str(bench.engine))
+    bench.git(bench.engine, "fetch", "-q", str(bench.tree), "tag", "v1.1.0")
+    said = bench.sign(*package, *other, commit=commit, version="1.1.0")
+    bench.expect("a tag of another repository", said, "was built from https://github.com/me/engine")
+    file.unlink()
+    made.write_text("exchanged")
+    bench.expect("a file changed on that computer", bench.tool(*fetch), "builder does not answer")
+
+
 def compares(bench: Bench) -> None:
     file = bench.out / "App.AppImage"
     hosted = bench.out / "App-macos.zip"
@@ -262,6 +321,7 @@ def main() -> int:
         bench = Bench(Path(folder).resolve())
         builds(bench)
         signs(bench)
+        fetches(bench)
         compares(bench)
     print("all passed" if bench.failures == 0 else f"{bench.failures} failed")
     return bench.failures != 0

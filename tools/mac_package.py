@@ -63,7 +63,14 @@ def check(package: Path) -> str:
 def check_unpacked(package: Path) -> None:
     with tempfile.TemporaryDirectory(prefix="mac-package-") as folder:
         subprocess.run(["unzip", "-q", str(package.resolve()), "-d", folder], check=True)
-        for app in sorted(Path(folder).glob("*.app")):
+        apps = [
+            app
+            for app in sorted(Path(folder).rglob("*.app"))
+            if not any(above.suffix == ".app" for above in app.relative_to(folder).parents)
+        ]
+        if not apps:
+            raise SystemExit(f"mac package: {package.name} holds no app once it is unpacked")
+        for app in apps:
             verify = ["codesign", "--verify", "--deep", "--strict", "--verbose=2", str(app)]
             subprocess.run(verify, check=True)
 

@@ -4,6 +4,7 @@
     release_signing.py make-key working        # once per computer that holds a key
     release_signing.py public working
     release_signing.py build --tree REPOSITORY --output App.AppImage -- COMMAND ...
+    release_signing.py fetch COMPUTER PATH/App.AppImage FOLDER
     release_signing.py sign FOLDER --repository OWNER/REPO --product NAME --version 1.2.3 \\
         --commit SHA [--workflow .github/workflows/release.yml linux-x86_64=App.AppImage ...] \\
         [--built-here linux-x86_64=App.AppImage ...]
@@ -14,7 +15,9 @@ Each package is vouched for in the way its caller names, and never in another wh
 
 - PLATFORM=FILE: GitHub's build attestation says that this workflow built it from that commit.
 - --built-here PLATFORM=FILE: `build` made this very file here, from clean checkouts at the commit
-  the version's tag names (build_record.py). It is signed before it is uploaded.
+  the version's tag names (build_record.py). It is signed before it is uploaded. `fetch` brings a
+  file that `build` made on another of the maintainer's computers, with its record, over ssh; `sign`
+  then reads the tag in the repository --checkout names. The signed list does not say which computer.
 
 A macOS package whose signature would not survive unpacking is refused (mac_package.py).
 
@@ -37,7 +40,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from build_record import Refused, build, built_here, digest
+from build_record import Refused, build, built_here, digest, fetch
 from mac_package import check as check_mac_package
 
 KEYS = Path("~/.config/port-signing").expanduser()
@@ -114,7 +117,9 @@ def describe(package: str, vouched: str, options: argparse.Namespace) -> dict[st
     if vouched == ATTESTED:
         attested(file, options.repository, options.commit, options.version, options.workflow)
     else:
-        built_here(file, options.repository, options.commit, options.version)
+        about = (options.repository, options.commit, options.version, options.checkout)
+        record = built_here(file, *about)
+        print(f"signing: {name} was built on {record.machine or 'this computer'}")
     if platform.startswith("macos") and (refusal := check_mac_package(file)):
         refuse(f"{refusal}; nothing is signed")
     size, sha256 = file.stat().st_size, digest(file)
@@ -205,10 +210,15 @@ def main() -> int:
     building.add_argument("--tree", type=Path, default=Path())
     building.add_argument("--output", type=Path, action="append", required=True)
     building.add_argument("command", nargs="+")
+    fetching = steps.add_parser("fetch")
+    fetching.add_argument("machine")
+    fetching.add_argument("output")
+    fetching.add_argument("folder", type=Path)
     signing = steps.add_parser("sign")
     signing.add_argument("folder", type=Path)
     signing.add_argument("packages", nargs="*", metavar="PLATFORM=FILE")
     signing.add_argument("--built-here", action="append", default=[], metavar="PLATFORM=FILE")
+    signing.add_argument("--checkout", type=Path, help="where the tag is, for a fetched file")
     signing.add_argument("--apart", action="store_true")
     signing.add_argument("--repository", required=True)
     signing.add_argument("--product", required=True)
@@ -242,6 +252,9 @@ def take(options: argparse.Namespace) -> None:
             print(f"signing: {record.name} was built here from {record.commit}")
             for path, commit in record.linked.items():
                 print(f"signing:   with {path} at {commit}")
+    elif options.step == "fetch":
+        record = fetch(options.machine, options.output, options.folder)
+        print(f"signing: {record.name} was built on {record.machine} from {record.commit}")
     elif options.step == "compare":
         compare(options)
     else:
