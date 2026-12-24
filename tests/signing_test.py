@@ -214,6 +214,9 @@ def signs(bench: Bench) -> None:
         "a file built here", answer, "", bench.listed() == {"App-windows.zip": "built here"}
     )
 
+    whole_path = f"windows-x86_64={(bench.out / 'App-windows.zip').resolve()}"
+    bench.expect("a file given by its path", bench.sign("--built-here", whole_path), "name alone")
+
     hosted = bench.out / "App-macos.zip"
     mac_package(hosted, {})
     mac = "macos-arm64=App-macos.zip"

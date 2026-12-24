@@ -120,6 +120,8 @@ def describe(package: str, vouched: str, options: argparse.Namespace) -> dict[st
     file = options.folder / name
     if not equals or re.fullmatch(r"[a-z0-9_-]+", platform) is None or not file.is_file():
         refuse(f"{package} is not PLATFORM=FILE with a file in {options.folder}")
+    if name != Path(name).name:
+        refuse(f"{package}: give the file's name alone, it is looked up in {options.folder}")
     if vouched == ATTESTED:
         attested(file, options.repository, options.commit, options.version, options.workflow)
     else:
