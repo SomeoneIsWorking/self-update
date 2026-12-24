@@ -20,6 +20,10 @@ inline constexpr std::string_view kSignatureSuffix = ".minisig";
 std::string check_signature(std::string_view text, std::string_view signature,
                             const std::vector<std::string> &keys);
 
+// The version a signed list of this product is for.
+std::optional<std::string> listed_version(std::string_view list, std::string_view product,
+                                          std::string &error);
+
 struct Wanted {
   std::string_view product;
   std::string_view version;

@@ -2,6 +2,7 @@
 
 #include "lucent/json.h"
 #include "lucent/text.h"
+#include "lucent/version.h"
 
 #include "monocypher-ed25519.h"
 #include "monocypher.h"
@@ -78,6 +79,21 @@ std::int64_t number_of(const lucent::json::Value &object, std::string_view key) 
   return value != nullptr ? value->integer().value_or(0) : 0;
 }
 
+// The list, when it is one for this product.
+std::optional<lucent::json::Value> read_list(std::string_view list, std::string_view product,
+                                             std::string &error) {
+  std::optional<lucent::json::Value> document = lucent::json::parse(list, error);
+  if (!document || number_of(*document, "format") != kListFormat) {
+    error = "the release's signed list cannot be read";
+    return std::nullopt;
+  }
+  if (text_of(*document, "product") != product) {
+    error = "the release's signed list is for another program";
+    return std::nullopt;
+  }
+  return document;
+}
+
 } // namespace
 
 std::string check_signature(std::string_view text, std::string_view signature,
@@ -118,15 +134,24 @@ std::string check_signature(std::string_view text, std::string_view signature,
   return "the release is not signed with this project's key";
 }
 
-std::optional<Listed> find_package(std::string_view list, const Wanted &wanted,
-                                   std::string &error) {
-  const std::optional<lucent::json::Value> document = lucent::json::parse(list, error);
-  if (!document || number_of(*document, "format") != kListFormat) {
-    error = "the release's signed list cannot be read";
+std::optional<std::string> listed_version(std::string_view list, std::string_view product,
+                                          std::string &error) {
+  const std::optional<lucent::json::Value> document = read_list(list, product, error);
+  if (!document) {
     return std::nullopt;
   }
-  if (text_of(*document, "product") != wanted.product) {
-    error = "the release's signed list is for another program";
+  std::string version = text_of(*document, "version");
+  if (!lucent::version::parse(version)) {
+    error = "the release's signed list names no version";
+    return std::nullopt;
+  }
+  return version;
+}
+
+std::optional<Listed> find_package(std::string_view list, const Wanted &wanted,
+                                   std::string &error) {
+  const std::optional<lucent::json::Value> document = read_list(list, wanted.product, error);
+  if (!document) {
     return std::nullopt;
   }
   if (text_of(*document, "version") != wanted.version) {

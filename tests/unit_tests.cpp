@@ -1,5 +1,6 @@
 #include "record.h"
 #include "release.h"
+#include "signature.h"
 #include "transport.h"
 
 #include <cstdlib>
@@ -50,6 +51,20 @@ void test_release() {
   expect(!self_update::read_release("<html>", kDownloads, error), "a page is no release");
 }
 
+void test_newest_file() {
+  using self_update::newest_file;
+  expect(newest_file("https://api.github.com", "me/app", "self-update.json") ==
+             "https://github.com/me/app/releases/latest/download/self-update.json",
+         "the newest list is on the download site, not the API");
+  std::string error;
+  const auto version = [&error](const std::string &text) {
+    return self_update::listed_version(
+        R"({"format": 1, "product": "App", "version": ")" + text + "\"}", "App", error);
+  };
+  expect(version("1.2.3") == "1.2.3", "a list names its version");
+  expect(!version("newest"), "a list without a real version says nothing");
+}
+
 void test_next_step() {
   using self_update::Next;
   using self_update::next_step;
@@ -87,6 +102,7 @@ void test_addresses() {
 
 int main() {
   test_release();
+  test_newest_file();
   test_next_step();
   test_addresses();
   std::cout << (failures == 0 ? "unit tests passed\n" : "unit tests failed\n");

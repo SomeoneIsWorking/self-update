@@ -27,6 +27,16 @@ On Linux the system's libcurl is loaded when a check runs, so the program starts
 own `libssl.so.3` beside the module can stop a newer system's libcurl from loading; link OpenSSL statically instead.
 Where the C++ library has no `std::format` (Ubuntu 22.04's), build Lucent with `LUCENT_FORMAT_BACKEND=fmt`.
 
+That libcurl also brings the system's OpenSSL. When a program or library of the port exports OpenSSL's or LibreSSL's
+names (a static copy inside it), the system's libraries call into that copy and the program crashes at the first
+secure request, with "free(): invalid pointer" for example. Tests over plain http do not show it; a check that asks the
+real GitHub does. Hide those symbols, or give the library's symbols a version of their own with a linker version script.
+`sign` refuses an AppImage that exports them without a version, and `tools/linux_package.py FILE` looks at one before.
+
+A check reads the signed list at `github.com/OWNER/REPO/releases/latest/download/` first. GitHub does not count that
+against the 60 API requests an hour that all players behind one address share. The API is asked only when the list names
+a newer version, for its notes, and again for the update itself.
+
 ## Signing a release
 
 `tools/release_signing.py` makes a key (`make-key`) and signs the packages of a release (`sign`). The caller says for

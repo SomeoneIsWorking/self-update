@@ -34,6 +34,10 @@ std::optional<Release> read_release(std::string_view json, std::string_view down
 // Where a repository's packages are downloaded from, for the service at `api`.
 std::string downloads_of(std::string_view api, std::string_view repository);
 
+// The address of a file of the newest release, whichever that is. GitHub does not count it against
+// the 60 requests an hour that its API answers one network.
+std::string newest_file(std::string_view api, std::string_view repository, std::string_view name);
+
 // The start of Markdown release notes as plain lines, for a menu.
 std::string plain_notes(std::string_view markdown);
 

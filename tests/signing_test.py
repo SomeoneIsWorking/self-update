@@ -49,6 +49,22 @@ def mac_package(file: Path, added: dict[str, bytes]) -> None:
         archive.writestr(link, "libown.1.dylib")
 
 
+def appimage(file: Path, source: str, *options: str) -> None:
+    """An AppImage whose one library is built from this C source."""
+    folder = file.with_suffix(".files")
+    (folder / "usr/lib").mkdir(parents=True)
+    (folder / "AppRun").write_text("#!/bin/sh\n")
+    code = file.with_suffix(".c")
+    code.write_text(source)
+    library = str(folder / "usr/lib/libown.so")
+    subprocess.run(["cc", "-shared", "-fPIC", *options, "-o", library, str(code)], check=True)
+    files = file.with_suffix(".squashfs")
+    subprocess.run(["mksquashfs", str(folder), str(files), "-quiet", "-no-progress"], check=True)
+    # The least a runtime can be: a 64-bit ELF header, with no sections behind it.
+    head = b"\x7fELF\x02\x01\x01".ljust(0x28, b"\0") + (64).to_bytes(8, "little")
+    file.write_bytes(head.ljust(64, b"\0") + files.read_bytes())
+
+
 SSH = """#!{python}
 import os, subprocess, sys
 host, command = sys.argv[-2:]
@@ -184,17 +200,19 @@ def builds(bench: Bench) -> None:
     (bench.out / "A").write_text("from elsewhere")
     bench.expect("an output that was there before", bench.build("A"), "is there already")
     (bench.out / "A").unlink()
-    answer = bench.build("App.AppImage")
+    answer = bench.build("App-windows.zip")
     others = [bench.git(tree, "rev-parse", "HEAD") for tree in (bench.engine, bench.plain)]
     bench.expect("a clean build", answer, "", all(commit in answer[1] for commit in others))
 
 
 def signs(bench: Bench) -> None:
-    local = ["--built-here", "linux-x86_64=App.AppImage"]
+    local = ["--built-here", "windows-x86_64=App-windows.zip"]
     bench.expect("no tag", bench.sign(*local), "refs/tags/v1.0.0")
     bench.git(bench.tree, "tag", "v1.0.0")
     answer = bench.sign(*local)
-    bench.expect("a file built here", answer, "", bench.listed() == {"App.AppImage": "built here"})
+    bench.expect(
+        "a file built here", answer, "", bench.listed() == {"App-windows.zip": "built here"}
+    )
 
     hosted = bench.out / "App-macos.zip"
     mac_package(hosted, {})
@@ -204,7 +222,7 @@ def signs(bench: Bench) -> None:
     bench.expect("a local file called hosted", bench.sign(local[1]), "is not what release.yml")
     bench.told["attested"] = [hashlib.sha256(hosted.read_bytes()).hexdigest()]
     answer = bench.sign(mac, *local)
-    both = {"App-macos.zip": "attested", "App.AppImage": "built here"}
+    both = {"App-macos.zip": "attested", "App-windows.zip": "built here"}
     bench.expect("a mixed release", answer, "", bench.listed() == both)
 
     whole = hosted.read_bytes()
@@ -224,16 +242,16 @@ def signs(bench: Bench) -> None:
     bench.expect("a Mac package that is no ZIP", bench.sign(mac), "is no macOS package")
     hosted.write_bytes(whole)
 
-    file = bench.out / "App.AppImage"
+    file = bench.out / "App-windows.zip"
     built = file.read_bytes()
     file.write_bytes(built + b"x")
     bench.expect("a file changed after its build", bench.sign(*local), "no record of it")
     file.write_text("downloaded")
     bench.expect("a downloaded file of the same name", bench.sign(*local), "no record of it")
     file.write_bytes(built)
-    copy = bench.out / "Other.AppImage"
+    copy = bench.out / "Other.zip"
     copy.write_bytes(built)
-    renamed = bench.sign("--built-here", "linux-x86_64=Other.AppImage")
+    renamed = bench.sign("--built-here", "windows-x86_64=Other.zip")
     bench.expect("a built file under another name", renamed, "not what its build record describes")
     copy.unlink()
 
@@ -248,7 +266,7 @@ def fetches(bench: Bench) -> None:
     far = bench.folder / "far"
     kept = far / ".local/state/port-signing/builds"
     kept.mkdir(parents=True)
-    made = far / "made/Far app.AppImage"
+    made = far / "made/Far app.zip"
     made.parent.mkdir()
     here = bench.folder / "state"
     bench.environment["XDG_STATE_HOME"] = str(far / ".local/state")
@@ -258,8 +276,8 @@ def fetches(bench: Bench) -> None:
     bench.expect("a build elsewhere", bench.tool("build", "--tree", str(bench.tree), *output), "")
     bench.environment["XDG_STATE_HOME"] = str(here)
 
-    fetch = ("fetch", "builder", "made/Far app.AppImage", str(bench.out))
-    package = ("--built-here", "linux-x86_64=Far app.AppImage")
+    fetch = ("fetch", "builder", "made/Far app.zip", str(bench.out))
+    package = ("--built-here", "windows-x86_64=Far app.zip")
     file = bench.out / made.name
     file.write_bytes(made.read_bytes())
     said = bench.sign(*package, commit=commit, version="1.1.0")
@@ -342,11 +360,11 @@ def receives(bench: Bench) -> None:
 
 
 def compares(bench: Bench) -> None:
-    file = bench.out / "App.AppImage"
+    file = bench.out / "App-windows.zip"
     hosted = bench.out / "App-macos.zip"
     content = hosted.read_bytes()
     hosted.unlink()
-    bench.expect("Linux alone", bench.sign("--built-here", "linux-x86_64=App.AppImage"), "")
+    bench.expect("Linux alone", bench.sign("--built-here", "windows-x86_64=App-windows.zip"), "")
     bench.upload()
     bench.expect("the uploaded files", bench.compare(), "")
     first = (bench.out / "self-update.json").read_bytes()
@@ -365,7 +383,33 @@ def compares(bench: Bench) -> None:
     file.write_bytes(built + b"x")
     bench.upload()
     file.write_bytes(built)
-    bench.expect("a file exchanged on GitHub", bench.compare(), "App.AppImage on GitHub is not")
+    bench.expect("a file exchanged on GitHub", bench.compare(), "App-windows.zip on GitHub is not")
+
+
+def linux_packages(bench: Bench) -> None:
+    package = bench.out / "App.AppImage"
+    makes = "int SSL_new(void) { return 1; }"
+    own = bench.folder / "own.map"
+    own.write_text("OWN_1 { global: SSL_new; };\n")
+    for name, source, options, refusal in (
+        ("uses OpenSSL", "int SSL_new(void); int f(void) { return SSL_new(); }", (), ""),
+        ("exports OpenSSL's names", makes, (), "usr/lib/libown.so exports 1 of OpenSSL's names"),
+        ("hides them", makes, ("-fvisibility=hidden",), ""),
+        ("gives them its own version", makes, (f"-Wl,--version-script={own}",), ""),
+    ):
+        made = bench.folder / name.replace(" ", "-").replace("'", "")
+        made.mkdir()
+        appimage(made / "App.AppImage", source, *options)
+        package.write_bytes((made / "App.AppImage").read_bytes())
+        bench.told["attested"].append(hashlib.sha256(package.read_bytes()).hexdigest())
+        answer = bench.sign("linux-x86_64=App.AppImage")
+        bench.expect(f"an AppImage whose library {name}", answer, refusal)
+    package.write_bytes(b"no program")
+    bench.told["attested"].append(hashlib.sha256(package.read_bytes()).hexdigest())
+    answer = bench.sign("linux-x86_64=App.AppImage")
+    bench.expect("a Linux package that is no AppImage", answer, "is no AppImage")
+    left = [file.name for file in bench.out.iterdir() if file.name.startswith(".")]
+    bench.expect("nothing unpacked stays behind", (0, str(left)), "", not left)
 
 
 def main() -> int:
@@ -376,6 +420,8 @@ def main() -> int:
         fetches(bench)
         receives(bench)
         compares(bench)
+        if sys.platform == "linux":
+            linux_packages(bench)
     print("all passed" if bench.failures == 0 else f"{bench.failures} failed")
     return bench.failures != 0
 

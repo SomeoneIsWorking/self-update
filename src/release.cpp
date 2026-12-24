@@ -29,6 +29,12 @@ bool flag_of(const lucent::json::Value &object, std::string_view key) {
   return flag != nullptr && *flag;
 }
 
+// The releases of a repository, on the site that belongs to the service at `api`.
+std::string releases_of(std::string_view api, std::string_view repository) {
+  const std::string_view site = api == kGitHubApi ? kGitHub : api;
+  return std::string{site} + "/" + std::string{repository} + "/releases/";
+}
+
 std::string digest_of(const lucent::json::Value &package) {
   std::string digest = text_of(package, "digest");
   if (!digest.starts_with(kDigestPrefix)) {
@@ -63,8 +69,11 @@ std::string plain_line(std::string_view line) {
 } // namespace
 
 std::string downloads_of(std::string_view api, std::string_view repository) {
-  const std::string_view site = api == kGitHubApi ? kGitHub : api;
-  return std::string{site} + "/" + std::string{repository} + "/releases/download/";
+  return releases_of(api, repository) + "download/";
+}
+
+std::string newest_file(std::string_view api, std::string_view repository, std::string_view name) {
+  return releases_of(api, repository) + "latest/download/" + std::string{name};
 }
 
 std::string plain_notes(std::string_view markdown) {

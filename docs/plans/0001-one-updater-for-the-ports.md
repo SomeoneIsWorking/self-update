@@ -56,8 +56,13 @@ All work happens in a hidden folder beside the copy (`.<name>.update`), on the s
 step is a rename. Everything is held under a lock, so two running copies cannot update at once.
 
 1. **Check.** The newest release's version must be higher than this one. Drafts and pre-releases never count.
+   The signed list is read first, from the release's download address: GitHub does not count that against
+   the API's 60 requests an hour for one network (measured on 2026-12-24: 14 downloads, the count unchanged).
+   A list with a right signature that names nothing newer ends the check. Otherwise the API is asked, for the
+   notes, or because there is no such list. When it refuses, the newer version is told without its notes.
 2. **Download** over HTTPS only, redirects included, the asset chosen by its exact name.
-3. **Verify.** The signed list first, then size and SHA-256 against it; GitHub's own digest has to agree.
+3. **Verify.** The signed list first, then size and SHA-256 against it; GitHub's own digest, which only the API
+   gives, has to agree.
 4. **Unpack** (Windows, macOS): no links, no path outside the folder (Lucent's ZIP reader).
 5. **Probe.** The new program is started once with a request to name its version. One that does not
    start on this system, or is not the version the release says, is thrown away. Nothing has been
@@ -157,6 +162,10 @@ What this protects against, and what not:
 | A signed package is offered as another port, or an old one as new | refused: product, version and platform are signed |
 | A build step or a pinned dependency is bad inside the right workflow and commit | not found: it is attested and signed |
 | The PC with the key is taken over | not protected |
+
+`sign` also refuses a package that is honest but would not work: a macOS ZIP that loses its signature when
+unpacked, and an AppImage that exports OpenSSL's names. The second refuses Zelda3D: Revamped 0.11.1
+(`libazahar_core.so`, 828 names) and takes 0.12.1, whose library gives them a version of their own.
 
 ## Tests
 

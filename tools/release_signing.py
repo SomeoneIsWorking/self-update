@@ -23,7 +23,8 @@ Each package is vouched for in the way its caller names, and never in another wh
   when ~/.config/port-signing/COMPUTER.builder holds the public SSH key it was signed with. `sign`
   then reads the tag in the repository --checkout names. The signed list does not say which computer.
 
-A macOS package whose signature would not survive unpacking is refused (mac_package.py).
+A macOS package whose signature would not survive unpacking is refused (mac_package.py), and so is an
+AppImage that brings an OpenSSL of its own into the updater's way (linux_package.py).
 
 `sign` writes self-update.json and its signature beside the packages. With --apart it writes a list
 for each package's platform instead, for a package that joins a release already public: the list the
@@ -45,6 +46,7 @@ import sys
 from pathlib import Path
 
 from build_record import Refused, build, built_here, digest, fetch, receive, state
+from linux_package import check as check_linux_package
 from mac_package import check as check_mac_package
 
 KEYS = Path("~/.config/port-signing").expanduser()
@@ -124,7 +126,9 @@ def describe(package: str, vouched: str, options: argparse.Namespace) -> dict[st
         about = (options.repository, options.commit, options.version, options.checkout)
         record = built_here(file, *about)
         print(f"signing: {name} was built on {record.machine or 'this computer'}")
-    if platform.startswith("macos") and (refusal := check_mac_package(file)):
+    checks = {"linux": check_linux_package, "macos": check_mac_package}
+    check = checks.get(platform.partition("-")[0])
+    if check is not None and (refusal := check(file)):
         refuse(f"{refusal}; nothing is signed")
     size, sha256 = file.stat().st_size, digest(file)
     return {

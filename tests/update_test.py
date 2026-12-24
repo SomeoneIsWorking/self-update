@@ -359,9 +359,36 @@ def left_alone(bench: Bench) -> None:
     once = lines.count("1.0.0 available 1.1.0") == 2 and bench.server.asked == asked + 1
     bench.expect("one question a day", once, lines)
     bench.fresh()
-    bench.server.status = 500
+    bench.server.status, bench.server.files = 500, {}
     lines = bench.run("quiet")
     bench.expect("a quiet check says no error", has(lines, "1.0.0 quiet"), lines)
+
+
+def without_the_api(bench: Bench) -> None:
+    """The signed list alone answers whether something newer is out."""
+    server = bench.server
+    bench.fresh()
+    bench.publish("app_old", version="1.0.0")
+    server.asked, server.status = 0, 403
+    lines = bench.run()
+    held = has(lines, "1.0.0 current") and server.asked == 0
+    bench.expect("nothing newer costs no API request", held, lines)
+    bench.fresh()
+    server.status = 403
+    lines = bench.run("quiet")
+    bench.expect("a newer one is told at the API's limit", "1.0.0 available 1.1.0" in lines, lines)
+    server.status, server.asked = 200, 0
+    lines = bench.run("quiet")
+    held = "1.0.0 available 1.1.0" in lines and server.asked == 1
+    bench.expect("   and asked for again at the next start", held, lines)
+    for name, changes in (
+        ("a list by a stranger", {"key": bench.stranger}),
+        ("another port's list", {"product": "Other"}),
+    ):
+        bench.fresh()
+        bench.publish("app_new", listed_version="1.0.0", **changes)
+        lines = bench.run("quiet")
+        bench.expect(f"{name} does not say 'current'", "1.0.0 available 1.1.0" in lines, lines)
 
 
 def going_back(bench: Bench) -> None:
@@ -456,7 +483,8 @@ def main() -> int:
             for display in ("DISPLAY", "WAYLAND_DISPLAY"):
                 os.environ.pop(display, None)
             subprocess.run(["wine", "wineboot", "--init"], check=True, capture_output=True)
-        parts = [good_updates, joined_later, refused, left_alone, going_back, cut_off]
+        parts = [good_updates, joined_later, refused, left_alone, without_the_api]
+        parts += [going_back, cut_off]
         if not windows and not MAC:
             parts.append(no_room)
         if options.only:

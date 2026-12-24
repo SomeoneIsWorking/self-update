@@ -26,7 +26,7 @@ LIST_NAME = "self-update.json"
 
 
 class Server:
-    """GitHub's two addresses: the newest release, and its files."""
+    """GitHub's addresses: the newest release from its API, and the files of a release."""
 
     def __init__(
         self, repository: str = "me/app", notes: str = "**New.**\n\n- One thing\n"
@@ -41,6 +41,7 @@ class Server:
         self.broken = ""
         """The beginning of the names whose download breaks off."""
         self.asked = 0
+        """How often the API was asked. `status` is what it answers; files do not go through it."""
         outer = self
 
         class Handler(http.server.BaseHTTPRequestHandler):

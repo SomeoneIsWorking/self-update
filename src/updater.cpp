@@ -176,6 +176,27 @@ struct Updater::Shared {
                 : std::nullopt;
   }
 
+  // A list whose signature is right. Why there is none is in `error`.
+  std::optional<std::string> signed_list(const std::string &url, const std::string &signature_url,
+                                         std::string &error) const {
+    std::optional<std::string> list = fetch(url, kListBytes, error);
+    const std::optional<std::string> signature =
+        list ? fetch(signature_url, kListBytes, error) : std::nullopt;
+    if (!signature) {
+      return std::nullopt;
+    }
+    error = check_signature(*list, *signature, options.keys);
+    return error.empty() ? std::move(list) : std::nullopt;
+  }
+
+  // The newest version by its signed list alone, which costs none of the API's few requests.
+  std::optional<std::string> newest_signed(std::string &error) const {
+    const std::string url = newest_file(options.api, options.repository, kListName);
+    const std::optional<std::string> list =
+        signed_list(url, url + std::string{kSignatureSuffix}, error);
+    return list ? listed_version(*list, options.product, error) : std::nullopt;
+  }
+
   void check(bool quiet);
   void adopt(const std::string &version, const std::string &notes);
   void update();
@@ -192,7 +213,28 @@ void Updater::Shared::adopt(const std::string &version, const std::string &notes
 
 void Updater::Shared::check(bool quiet) {
   std::string error;
-  const std::optional<Release> release = newest(error);
+  const std::optional<std::string> listed = newest_signed(error);
+  if (!listed) {
+    lucent::info(kChannel, "no signed list of the newest release: {}", error);
+  }
+  const bool newer = listed && lucent::version::is_newer(*listed, options.version);
+  std::optional<Release> release;
+  if (listed && !newer) {
+    release = Release{.version = *listed, .notes = {}, .files = {}};
+  } else {
+    // Only the API has the notes.
+    release = newest(error);
+  }
+  if (!release && newer && !stop) {
+    // Told without them, and not kept: the next start asks again.
+    lucent::info(kChannel, "version {} is out, without its notes: {}", *listed, error);
+    const std::scoped_lock lock{mutex};
+    adopt(*listed, {});
+    if (quiet && memory.returned == *listed) {
+      status.step = Step::Idle;
+    }
+    return;
+  }
   if (!release) {
     if (!quiet) {
       fail(error);
@@ -297,16 +339,9 @@ void Updater::Shared::update() {
     fail("version " + release->version + " is not signed");
     return;
   }
-  const std::optional<std::string> list_text = fetch(list->url, kListBytes, error);
-  const std::optional<std::string> signature_text =
-      list_text ? fetch(signature->url, kListBytes, error) : std::nullopt;
-  if (!signature_text) {
+  const std::optional<std::string> list_text = signed_list(list->url, signature->url, error);
+  if (!list_text) {
     fail(error);
-    return;
-  }
-  if (const std::string refused = check_signature(*list_text, *signature_text, options.keys);
-      !refused.empty()) {
-    fail(refused);
     return;
   }
   const std::optional<Listed> listed = find_package(*list_text,
