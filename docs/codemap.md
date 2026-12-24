@@ -15,6 +15,7 @@ A port calls only `include/self_update/self_update.h`.
 | One HTTPS GET | `src/transport.*`, `src/transport_curl.cpp`, `src/transport_winhttp.cpp`, `src/transport_android.cpp` |
 | The Android side: the system's installer, its HTTP client, the permission; calls into it | `android/`, `src/android_java.*` |
 | Making keys, signing a release, build attestation | `tools/release_signing.py` |
+| Waiting for GitHub's request limit before a check of a real update | `tools/github_limit.py` |
 | A macOS ZIP keeps its signature when unpacked: only code in the code folders, codesign | `tools/mac_package.py` |
 | A release on this computer to try updates with, test keys | `tools/local_release.py` |
 | Whole updates against a local server | `tests/update_test.py`, `tests/app.cpp`, `tests/checkpoint.cpp` |

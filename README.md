@@ -52,6 +52,9 @@ After the upload and before publishing, `compare` checks that GitHub holds the s
 versions with that key in `Options::keys`, starts the old one with `Options::api` set to the printed address, and
 presses its update.
 
+A check against the public release first runs `tools/github_limit.py`. It waits when this network has used up the
+60 requests an hour that GitHub's API gives without an account.
+
 ## Tests
 
 `python3 tools/verify.py` checks format, builds, runs clang-tidy, the unit tests, and whole updates against a
