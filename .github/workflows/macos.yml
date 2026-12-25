@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       lucent:
-        description: The Lucent commit to build with
+        description: The Lucent branch or full commit to build with
         default: main
 permissions:
   contents: read
