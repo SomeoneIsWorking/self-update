@@ -1,0 +1,28 @@
+# Whole updates on a real macOS: `open`, codesign and the exchange of two apps are not to be had elsewhere.
+name: macOS
+on:
+  workflow_dispatch:
+    inputs:
+      lucent:
+        description: The Lucent commit to build with
+        default: main
+permissions:
+  contents: read
+jobs:
+  update:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: SomeoneIsWorking/lucent
+          ref: ${{ inputs.lucent }}
+          path: build/lucent-source
+      - run: brew install minisign ninja
+      - run: >-
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          -DLUCENT_ROOT="$PWD/build/lucent-source"
+      - run: cmake --build build
+      - run: build/unit_tests
+      - run: python3 tests/update_test.py build
