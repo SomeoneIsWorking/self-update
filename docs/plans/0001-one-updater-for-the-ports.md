@@ -63,7 +63,8 @@ step is a rename. Everything is held under a lock, so two running copies cannot 
 2. **Download** over HTTPS only, redirects included, the asset chosen by its exact name.
 3. **Verify.** The signed list first, then size and SHA-256 against it; GitHub's own digest, which only the API
    gives, has to agree.
-4. **Unpack** (Windows, macOS): no links, no path outside the folder (Lucent's ZIP reader).
+4. **Unpack** (Windows, macOS): no path outside the folder, and a link only when it stays inside (Lucent's ZIP reader).
+   Versions from before 2026-12-25 unpack a link as a text file and then refuse the package.
 5. **Probe.** The new program is started once with a request to name its version. One that does not
    start on this system, or is not the version the release says, is thrown away. Nothing has been
    replaced yet.
@@ -77,7 +78,9 @@ step is a rename. Everything is held under a lock, so two running copies cannot 
    - *macOS:* the two `.app` folders are exchanged in one step (`renamex_np`, `RENAME_SWAP`).
 7. **First start, watched.** The program that replaced the files starts the new version and waits.
    If it ends without `confirm_started()`, the previous version is put back and started, and the
-   player is told. On Linux the process keeps its number, so Steam and other launchers still see the game.
+   player is told. Either is started with the words and the environment the program was first given; what it set
+   for itself is left out. macOS's `open` takes each byte of a value for a letter, so values past ASCII go through
+   it packed in one variable (`plain_environment`), which `startup()` takes apart. On Linux the process keeps its number, so Steam and other launchers still see the game.
 8. **Later starts.** Power may go at any point. `startup()` compares the running version with the
    folder's record: the old version cleans up, the new one counts its unconfirmed starts and goes
    back at the second.
@@ -163,7 +166,7 @@ What this protects against, and what not:
 | A build step or a pinned dependency is bad inside the right workflow and commit | not found: it is attested and signed |
 | The PC with the key is taken over | not protected |
 
-`sign` also refuses a package that is honest but would not work: a macOS ZIP that loses its signature when
+`sign` also refuses a package that is honest but would not work: one whose updater is switched off, a macOS ZIP that loses its signature when
 unpacked, and an AppImage that exports OpenSSL's names. The second refuses Zelda3D: Revamped 0.11.1
 (`libazahar_core.so`, 828 names) and takes 0.12.1, whose library gives them a version of their own.
 
@@ -176,8 +179,8 @@ repositories and a stand-in for `gh`.
 own, to a small program that uses the module: a good update, a broken download, a wrong hash, a
 wrong size, a wrong key, the spare key, an altered list, another port's list, an older version, a disk
 without room, a new version that does not start or ends early, no write access, and a kill after each step
-followed by a normal start. On Linux with real AppImages, on Windows under Wine, on the Mac through
-`mac-rc`. Plain HTTP is accepted only for this computer's own address, for these tests.
+followed by a normal start. On Linux with real AppImages, on Windows under Wine, on macOS by the
+hand-started workflow `macos.yml`. Plain HTTP is accepted only for this computer's own address, for these tests.
 
 ## Order
 

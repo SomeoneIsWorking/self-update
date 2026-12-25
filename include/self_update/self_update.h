@@ -26,6 +26,28 @@
 
 namespace self_update {
 
+// Whether a program is one of the project's release packages. Its words stay in the program, where
+// tools/updater_mark.py finds them before a package is signed.
+class ReleaseBuild {
+public:
+  constexpr ReleaseBuild() = default;
+  // Assigned from true and false.
+  constexpr ReleaseBuild(bool yes) // NOLINT(google-explicit-constructor)
+      : yes_{yes}, words_{yes ? "self-update: a release package, which may replace itself"
+                              : "self-update: a developer build, which is never replaced"} {
+  }
+  constexpr explicit operator bool() const {
+    return yes_;
+  }
+  [[nodiscard]] constexpr const char *words() const {
+    return words_;
+  }
+
+private:
+  bool yes_ = false;
+  const char *words_ = "self-update: a developer build, which is never replaced";
+};
+
 struct Options {
   // The name signed lists give this program, which no other port may use.
   std::string product;
@@ -45,7 +67,7 @@ struct Options {
   std::filesystem::path state_dir;
   // This build is one of the project's release packages. Any other build never checks by itself
   // and is never replaced.
-  bool release_build = false;
+  ReleaseBuild release_build;
   // Where releases are read from. Plain http is taken for this computer's own address only.
   std::string api = "https://api.github.com";
 };

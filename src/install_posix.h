@@ -10,6 +10,11 @@ namespace self_update {
 // How this process was started, its own name first.
 std::vector<std::string> &arguments();
 
+// The environment for a program that hands it on but takes every byte for a letter, as macOS's
+// `open` does: what has more than ASCII in it is packed into one variable, which keep_start() of
+// the program started in the end takes apart again.
+std::vector<std::string> plain_environment();
+
 // The file or folder is on the disk, not only in memory. Why not, else empty.
 std::string flush(const std::filesystem::path &path);
 

@@ -53,6 +53,13 @@ anything else there is lost when the ZIP is unpacked, and the update then fails,
 build on a Mac runs `tools/mac_package.py ZIP` on the finished ZIP: it also unpacks it with plain `unzip` and has
 `codesign` verify the app.
 
+A package built with `Options::release_build` left false never updates itself, and nobody notices. The option leaves its
+words in the program, and `sign` refuses a package of any platform without them. `tools/updater_mark.py FILE` looks at
+one before.
+
+Versions with a self-update from before 2026-12-25 cannot install a macOS ZIP that holds a symbolic link. Keep links out
+of the app while players may still have one.
+
 After the upload and before publishing, `compare` checks that GitHub holds the signed files.
 [The plan](docs/plans/0001-one-updater-for-the-ports.md) has the steps for both, and for a package that comes later.
 
@@ -69,6 +76,6 @@ A check against the public release first runs `tools/github_limit.py`. It waits 
 
 `python3 tools/verify.py` checks format, builds, runs clang-tidy, the unit tests, and whole updates against a
 local release server, cut off at every step. With `--windows DIR` it also does the updates with a Windows
-build, under Wine. It needs `minisign`.
+build, under Wine. It needs `minisign`. The workflow `macOS`, started by hand, does the updates on a Mac.
 
 Built with AI assistance (Claude and other LLMs).

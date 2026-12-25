@@ -91,14 +91,19 @@ std::string try_exchange(const fs::path &work) {
   return refused.empty() ? refused : "this disk cannot exchange two apps: " + refused;
 }
 
-// Starts `words`; nothing of this process stays open in it.
-std::optional<pid_t> start(std::vector<std::string> words, bool own_session) {
-  std::vector<char *> argv;
-  argv.reserve(words.size() + 1);
+std::vector<char *> pointers(std::vector<std::string> &words) {
+  std::vector<char *> list;
+  list.reserve(words.size() + 1);
   for (std::string &word : words) {
-    argv.push_back(word.data());
+    list.push_back(word.data());
   }
-  argv.push_back(nullptr);
+  list.push_back(nullptr);
+  return list;
+}
+
+// Starts `words`; nothing of this process stays open in it.
+std::optional<pid_t> start(std::vector<std::string> words, bool own_session, char *const *env) {
+  const std::vector<char *> argv = pointers(words);
   posix_spawnattr_t attributes = nullptr;
   posix_spawnattr_init(&attributes);
   const int flags = POSIX_SPAWN_CLOEXEC_DEFAULT | (own_session ? POSIX_SPAWN_SETSID : 0);
@@ -111,7 +116,7 @@ std::optional<pid_t> start(std::vector<std::string> words, bool own_session) {
     }
   }
   pid_t child = 0;
-  const int refused = posix_spawn(&child, argv[0], &files, &attributes, argv.data(), environ);
+  const int refused = posix_spawn(&child, argv[0], &files, &attributes, argv.data(), env);
   posix_spawn_file_actions_destroy(&files);
   posix_spawnattr_destroy(&attributes);
   if (refused != 0) {
@@ -144,7 +149,8 @@ std::optional<pid_t> open_app(const fs::path &app, bool until_it_ends) {
     words.emplace_back("--args");
     words.insert(words.end(), given.begin() + 1, given.end());
   }
-  return start(std::move(words), false);
+  std::vector<std::string> entries = plain_environment();
+  return start(std::move(words), false, pointers(entries).data());
 }
 
 // Where the version that is not in place lies.
@@ -278,7 +284,7 @@ std::string prepare(const Copy &copy, const Package &package) {
   const fs::path app = app_of(program);
   // The seal over the whole app: macOS calls a broken one damaged.
   const std::optional<pid_t> check =
-      start({"/usr/bin/codesign", "--verify", "--strict", app.string()}, false);
+      start({"/usr/bin/codesign", "--verify", "--strict", app.string()}, false, environ);
   if (!check || !ended_well(*check)) {
     return "macOS refuses the new version's own signature";
   }
@@ -327,7 +333,7 @@ int replace_and_start(const Copy &copy, Lock lock, int code) {
     words.emplace_back();
   }
   words.front() = watcher.string();
-  const bool watched = start(std::move(words), true).has_value();
+  const bool watched = start(std::move(words), true, environ).has_value();
   for (const char *word : {kRole, kProgram, kParent}) {
     set_environment(word, {});
   }

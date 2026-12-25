@@ -33,6 +33,15 @@ void note(const std::string &line) {
   std::ofstream{word("APP_LOG"), std::ios::app} << APP_VERSION << " " << line << "\n";
 }
 
+// What a program may set for itself, with its own path in it.
+void set_own_variable(const std::string &value) {
+#ifdef _WIN32
+  _putenv_s("APP_OWN", value.c_str());
+#else
+  setenv("APP_OWN", value.c_str(), 1);
+#endif
+}
+
 #ifdef __linux__
 void be_an_appimage(char **argv) {
   const fs::path self = fs::read_symlink("/proc/self/exe");
@@ -130,7 +139,8 @@ int main(int argc, char **argv) {
   if (const std::optional<int> code = self_update::startup(argc, argv, APP_VERSION)) {
     return *code;
   }
-  std::string words;
+  std::string words = " {" + word("APP_TEXT") + "} {" + word("APP_OWN") + "}";
+  set_own_variable(argv[0]);
   for (int i = 1; i < argc; ++i) {
     words += std::string{" ["} + argv[i] + "]";
   }

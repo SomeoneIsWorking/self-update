@@ -19,6 +19,8 @@ import struct
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 ELF = b"\x7fELF"
@@ -35,6 +37,21 @@ def file_system_at(package: Path) -> int:
     (sections,) = struct.unpack_from("<Q", head, 0x28)
     size, count = struct.unpack_from("<HH", head, 0x3A)
     return sections + size * count
+
+
+@contextmanager
+def unpacked(package: Path) -> Iterator[Path]:
+    """The folder of an AppImage's files, gone afterwards. ValueError when it is none."""
+    begin = file_system_at(package)
+    # Beside the package: unpacked, a port can be too large for a /tmp in memory.
+    with tempfile.TemporaryDirectory(prefix=".linux-package-", dir=package.parent) as folder:
+        files = Path(folder) / "files"
+        command = ["unsquashfs", "-quiet", "-no-progress", "-no-xattrs", "-offset", str(begin)]
+        command += ["-dest", str(files), str(package)]
+        done = subprocess.run(command, check=False, capture_output=True, text=True)
+        if done.returncode != 0:
+            raise ValueError(done.stderr.strip())
+        yield files
 
 
 def exported(binary: Path) -> list[str]:
@@ -60,28 +77,24 @@ def check(package: Path) -> str:
         if shutil.which(tool) is None:
             return f"{package.name} cannot be looked into: {tool} is not installed"
     try:
-        begin = file_system_at(package)
+        with unpacked(package) as files:
+            return clash(package, files)
     except ValueError as problem:
         return f"{package.name} is no AppImage: {problem}"
-    # Beside the package: unpacked, a port can be too large for a /tmp in memory.
-    with tempfile.TemporaryDirectory(prefix=".linux-package-", dir=package.parent) as folder:
-        files = Path(folder) / "files"
-        command = ["unsquashfs", "-quiet", "-no-progress", "-no-xattrs", "-offset", str(begin)]
-        command += ["-dest", str(files), str(package)]
-        unpacked = subprocess.run(command, check=False, capture_output=True, text=True)
-        if unpacked.returncode != 0:
-            return f"{package.name} is no AppImage: {unpacked.stderr.strip()}"
-        for file in sorted(files.rglob("*")):
-            if file.is_symlink() or not file.is_file():
+
+
+def clash(package: Path, files: Path) -> str:
+    for file in sorted(files.rglob("*")):
+        if file.is_symlink() or not file.is_file():
+            continue
+        with file.open("rb") as opened:
+            if opened.read(4) != ELF:
                 continue
-            with file.open("rb") as opened:
-                if opened.read(4) != ELF:
-                    continue
-            if names := exported(file):
-                return (
-                    f"{package.name}: {file.relative_to(files)} exports {len(names)} of OpenSSL's "
-                    f"names without a version ({names[0]}); the updater would crash with them"
-                )
+        if names := exported(file):
+            return (
+                f"{package.name}: {file.relative_to(files)} exports {len(names)} of OpenSSL's "
+                f"names without a version ({names[0]}); the updater would crash with them"
+            )
     return ""
 
 

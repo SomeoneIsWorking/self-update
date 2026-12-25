@@ -34,7 +34,11 @@ void set_environment(const char *name, const std::string &value) {
   }
 }
 
-void keep_arguments(int /*argc*/, char ** /*argv*/) {
+// Android starts the app itself.
+void keep_start(int /*argc*/, char ** /*argv*/) {
+}
+
+void restore_environment() {
 }
 
 Copy this_copy() {

@@ -396,6 +396,7 @@ Updater::Updater(Options options) : shared_{std::make_shared<Shared>(std::move(o
   Shared &shared = *shared_;
   const Copy copy = this_copy();
   shared.memory = remember(shared.options.state_dir);
+  lucent::info(kChannel, "{}", shared.options.release_build.words());
   Status &status = shared.status;
   if (!shared.options.release_build) {
     status.not_installable = "this is a developer build";

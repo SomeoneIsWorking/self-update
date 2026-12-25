@@ -81,8 +81,12 @@ std::optional<int> play_role(std::string_view role, std::string_view version);
 // Carries out next_step() for this start.
 std::optional<int> settle(const Copy &copy, std::string_view version);
 
-// How this process was started, kept for the next one.
-void keep_arguments(int argc, char **argv);
+// How this process was started: its words and its environment, kept for the next one. After
+// startup() took its own variables out, and before the program sets any.
+void keep_start(int argc, char **argv);
+// The environment is again what it was then. A variable the program set for itself can name its
+// own path, which is another version's, or gone, for the next one.
+void restore_environment();
 
 // Where the tests cut an update off: the process named by SELF_UPDATE_DIE_AT ends here at once.
 #ifdef SELF_UPDATE_CHECKPOINTS

@@ -16,7 +16,11 @@
 #include <array>
 #include <chrono>
 #include <cstdlib>
+#include <cwchar>
 #include <functional>
+#include <map>
+#include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -67,6 +71,31 @@ public:
 private:
   HANDLE handle_;
 };
+
+using Environment = std::map<std::wstring, std::wstring>;
+
+Environment present_environment() {
+  Environment found;
+  wchar_t *const block = GetEnvironmentStringsW();
+  if (block == nullptr) {
+    return found;
+  }
+  for (const wchar_t *entry = block; *entry != L'\0'; entry += std::wcslen(entry) + 1) {
+    const std::wstring_view text{entry};
+    // The names that begin with = are the drives' folders.
+    if (const std::size_t equals = text.find(L'=', 1);
+        text.front() != L'=' && equals != text.npos) {
+      found.emplace(text.substr(0, equals), text.substr(equals + 1));
+    }
+  }
+  FreeEnvironmentStringsW(block);
+  return found;
+}
+
+Environment &first_environment() {
+  static Environment kept;
+  return kept;
+}
 
 std::string last_error() {
   return std::error_code{static_cast<int>(GetLastError()), std::system_category()}.message();
@@ -271,7 +300,19 @@ void set_environment(const char *name, const std::string &value) {
 }
 
 // The command line is Windows' own to keep.
-void keep_arguments(int /*argc*/, char ** /*argv*/) {
+void keep_start(int /*argc*/, char ** /*argv*/) {
+  first_environment() = present_environment();
+}
+
+void restore_environment() {
+  for (const auto &[name, value] : present_environment()) {
+    if (!first_environment().contains(name)) {
+      SetEnvironmentVariableW(name.c_str(), nullptr);
+    }
+  }
+  for (const auto &[name, value] : first_environment()) {
+    SetEnvironmentVariableW(name.c_str(), value.c_str());
+  }
 }
 
 Copy this_copy() {

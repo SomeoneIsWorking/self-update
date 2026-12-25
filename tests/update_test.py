@@ -13,6 +13,7 @@ import hashlib
 import os
 import plistlib
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -31,6 +32,10 @@ QUIET = 6
 CUTS = ("probed", "kept", "closed", "replaced", "watching")
 """Where a process of an update can be ended; `moved one` exists on Windows only."""
 MAC = sys.platform == "darwin"
+TEXT = "Spiel ü = é"
+"""A variable the program was started with."""
+GIVEN = f"{{{TEXT}}} {{}} [--level] [a b]"
+"""How the first version was started, and the next one has to be: nothing the first set for itself."""
 INNER = Path("Contents/MacOS/app")
 """Where a macOS app holds its program."""
 
@@ -42,6 +47,17 @@ def make_app(program: Path, app: Path) -> None:
     about = {"CFBundleExecutable": INNER.name, "CFBundleIdentifier": "me.app.selfupdate"}
     about |= {"CFBundlePackageType": "APPL", "LSUIElement": True}
     (app / "Contents/Info.plist").write_bytes(plistlib.dumps(about))
+    # Links as an app has them: a library's second name, and one that leads through another.
+    library = app / "Contents/Frameworks/libown.1.dylib"
+    library.parent.mkdir()
+    shutil.copy2(program, library)
+    subprocess.run(["codesign", "--force", "--sign", "-", str(library)], check=True)
+    library.with_name("libown.dylib").symlink_to(library.name)
+    text = app / "Contents/Resources/data/1/text.txt"
+    text.parent.mkdir(parents=True)
+    text.write_text("text")
+    (app / "Contents/Resources/data/current").symlink_to("1")
+    (app / "Contents/Resources/text.txt").symlink_to("data/current/text.txt")
     subprocess.run(["codesign", "--force", "--sign", "-", str(app)], check=True)
 
 
@@ -80,7 +96,7 @@ class Bench:
             (self.install / "save.txt").write_text("the player's")
         elif MAC:
             app = self.install / "My App.app"
-            shutil.copytree(self.built("app_old").parents[2], app)
+            shutil.copytree(self.built("app_old").parents[2], app, symlinks=True)
             self.program = app / INNER
         else:
             self.program = self.install / "My App.AppImage"
@@ -114,8 +130,13 @@ class Bench:
             app = self.built(app).parents[2]
             with zipfile.ZipFile(package, "w", zipfile.ZIP_DEFLATED) as archive:
                 for file in sorted(app.rglob("*")):
-                    if file.is_file():
-                        archive.write(file, Path("App.app") / file.relative_to(app))
+                    name = Path("App.app") / file.relative_to(app)
+                    if file.is_symlink():
+                        link = zipfile.ZipInfo(str(name))
+                        link.external_attr = (stat.S_IFLNK | 0o755) << 16
+                        archive.writestr(link, str(file.readlink()))
+                    elif file.is_file():
+                        archive.write(file, name)
             content = package.read_bytes()
         key = changes.get("key", self.working)
         assert isinstance(key, Key)
@@ -143,6 +164,7 @@ class Bench:
             "APP_KEY": self.working.public,
             "APP_SPARE": self.spare.public,
             "APP_DO": do,
+            "APP_TEXT": TEXT,
             **words,
         }
         command = [str(self.program), "--level", "a b"]
@@ -161,7 +183,8 @@ class Bench:
         while quiet < QUIET and time.monotonic() < deadline:
             quiet = 0 if self.running() else quiet + 1
             time.sleep(0.1)
-        return self.log.read_text().splitlines()
+        code = "cp1252" if self.windows else "utf-8"
+        return self.log.read_text(encoding=code, errors="replace").splitlines()
 
     def path(self, path: Path) -> str:
         return "Z:" + str(path).replace("/", "\\") if self.windows else str(path)
@@ -222,10 +245,10 @@ def good_updates(bench: Bench) -> None:
     lines = bench.run()
     works = has(
         lines,
-        "1.0.0 started [--level] [a b]",
+        f"1.0.0 started {GIVEN}",
         "1.0.0 available 1.1.0",
         "1.0.0 ready",
-        "1.1.0 started [--level] [a b]",
+        f"1.1.0 started {GIVEN}",
         "1.1.0 works",
         "1.1.0 current",
     )
@@ -395,7 +418,7 @@ def going_back(bench: Bench) -> None:
     bench.fresh()
     bench.publish("app_ends")
     lines = bench.run()
-    back = has(lines, "1.1.0 started", "1.0.0 started [--level] [a b]", "1.0.0 returned from 1.1.0")
+    back = has(lines, "1.1.0 started", f"1.0.0 started {GIVEN}", "1.0.0 returned from 1.1.0")
     bench.expect("a version that ends at once goes back", back and bench.holds("app_old"), lines)
     lines = bench.run("quiet")
     bench.expect("and is not offered by itself", has(lines, "1.0.0 quiet") and bench.clean(), lines)

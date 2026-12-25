@@ -16,7 +16,6 @@ ProcessState &process_state() {
 }
 
 std::optional<int> startup(int argc, char **argv, std::string_view version) {
-  keep_arguments(argc, argv);
   ProcessState &state = process_state();
   state.version = version;
   // Taken out of the environment: a program started by this one is no part of an update.
@@ -24,6 +23,7 @@ std::optional<int> startup(int argc, char **argv, std::string_view version) {
   set_environment(kRole, {});
   state.returned_from = environment(kReturned);
   set_environment(kReturned, {});
+  keep_start(argc, argv);
   if (!role.empty()) {
     return play_role(role, version);
   }
@@ -68,6 +68,7 @@ int finish(int code) {
     remove_work(copy.work);
     return code;
   }
+  restore_environment();
   return replace_and_start(copy, std::move(*lock), code);
 }
 

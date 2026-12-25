@@ -29,7 +29,8 @@ else:
 """
 
 
-PROGRAM = b"\xcf\xfa\xed\xfe program"
+MARK = b"self-update: a release package"
+PROGRAM = b"\xcf\xfa\xed\xfe program " + MARK
 MAC_APP = {
     "App.app/Contents/Info.plist": b"<plist/>",
     "App.app/Contents/MacOS/App": PROGRAM,
@@ -47,6 +48,14 @@ def mac_package(file: Path, added: dict[str, bytes]) -> None:
         link = zipfile.ZipInfo("App.app/Contents/Frameworks/libown.dylib")
         link.external_attr = 0o120755 << 16
         archive.writestr(link, "libown.1.dylib")
+
+
+def windows_package(file: Path, program: bytes = b"MZ " + MARK) -> str:
+    """The script that makes a Windows package with this program."""
+    made = (
+        f"zipfile.ZipFile({str(file)!r}, 'w').writestr('App.exe', {program + file.name.encode()!r})"
+    )
+    return f"import zipfile; {made}"
 
 
 def appimage(file: Path, source: str, *options: str) -> None:
@@ -134,12 +143,14 @@ class Bench:
         self.told["tag"] = self.told["tag"] or self.commit
         (self.folder / "told").write_text(json.dumps(self.told))
         command = [sys.executable, str(TOOL), *arguments]
-        done = subprocess.run(command, env=self.environment, capture_output=True, text=True)
+        done = subprocess.run(
+            command, env=self.environment, capture_output=True, text=True, check=False
+        )
         return done.returncode, done.stdout + done.stderr
 
     def build(self, name: str, script: str | None = None) -> tuple[int, str]:
         output = str(self.out / name)
-        script = script or f"import pathlib; pathlib.Path({output!r}).write_text({name!r})"
+        script = script or windows_package(self.out / name)
         built = ["--output", output, "--", sys.executable, "-c", script]
         return self.tool("build", "--tree", str(self.tree), *built)
 
@@ -240,6 +251,16 @@ def signs(bench: Bench) -> None:
         mac_package(hosted, added)
         bench.told["attested"].append(hashlib.sha256(hosted.read_bytes()).hexdigest())
         bench.expect(name, bench.sign(mac), f"among its code: {next(iter(added))}")
+    for name, program in (
+        ("a Mac app whose updater is switched off", PROGRAM.replace(MARK, b"a developer build")),
+        ("a Mac app with the words in no program", b"text " + MARK),
+    ):
+        with zipfile.ZipFile(hosted, "w") as archive:
+            archive.writestr("App.app/Contents/MacOS/App", PROGRAM[:4] + b" program")
+            place = "MacOS/Other" if program.startswith(PROGRAM[:4]) else "Resources/text"
+            archive.writestr(f"App.app/Contents/{place}", program)
+        bench.told["attested"].append(hashlib.sha256(hosted.read_bytes()).hexdigest())
+        bench.expect(name, bench.sign(mac), "cannot update itself")
     hosted.write_bytes(b"no archive")
     bench.told["attested"].append(hashlib.sha256(hosted.read_bytes()).hexdigest())
     bench.expect("a Mac package that is no ZIP", bench.sign(mac), "is no macOS package")
@@ -258,6 +279,12 @@ def signs(bench: Bench) -> None:
     bench.expect("a built file under another name", renamed, "not what its build record describes")
     copy.unlink()
 
+    off = windows_package(bench.out / "Off.zip", b"MZ a developer build")
+    bench.expect("a build with its updater off", bench.build("Off.zip", off), "")
+    said = bench.sign("--built-here", "windows-x86_64=Off.zip")
+    bench.expect("a Windows package whose updater is switched off", said, "cannot update itself")
+    (bench.out / "Off.zip").unlink()
+
     later = bench.save(bench.tree)
     bench.expect("another commit", bench.sign(*local, commit=later), "was built from")
     bench.git(bench.tree, "tag", "v1.1.0")
@@ -273,7 +300,7 @@ def fetches(bench: Bench) -> None:
     made.parent.mkdir()
     here = bench.folder / "state"
     bench.environment["XDG_STATE_HOME"] = str(far / ".local/state")
-    script = f"import pathlib; pathlib.Path({str(made)!r}).write_text('far')"
+    script = windows_package(made)
     output = ["--output", str(made), "--", sys.executable, "-c", script]
     commit = bench.git(bench.tree, "rev-parse", "HEAD")
     bench.expect("a build elsewhere", bench.tool("build", "--tree", str(bench.tree), *output), "")
@@ -391,11 +418,13 @@ def compares(bench: Bench) -> None:
 
 def linux_packages(bench: Bench) -> None:
     package = bench.out / "App.AppImage"
-    makes = "int SSL_new(void) { return 1; }"
+    words = f'const char *mark = "{MARK.decode()}";\n'
+    makes = words + "int SSL_new(void) { return 1; }"
     own = bench.folder / "own.map"
     own.write_text("OWN_1 { global: SSL_new; };\n")
     for name, source, options, refusal in (
-        ("uses OpenSSL", "int SSL_new(void); int f(void) { return SSL_new(); }", (), ""),
+        ("uses OpenSSL", words + "int SSL_new(void); int f(void) { return SSL_new(); }", (), ""),
+        ("has its updater switched off", "int f(void) { return 1; }", (), "cannot update itself"),
         ("exports OpenSSL's names", makes, (), "usr/lib/libown.so exports 1 of OpenSSL's names"),
         ("hides them", makes, ("-fvisibility=hidden",), ""),
         ("gives them its own version", makes, (f"-Wl,--version-script={own}",), ""),
