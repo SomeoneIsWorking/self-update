@@ -11,11 +11,19 @@ namespace self_update {
 
 struct Request {
   std::string url;
-  // Takes the body as it arrives; false ends the request. Only called for a 200 answer.
+  // Takes the body as it arrives; false ends the request. Only called for a body_status() answer.
   std::function<bool(std::string_view)> body;
   // Asked several times a second; true ends the request.
   std::function<bool()> stopped;
+  // The first byte wanted, to go on with a download that ended early. A server that cannot answers
+  // 200 with the whole file, and the body is not taken then.
+  std::uint64_t from = 0;
 };
+
+// The HTTP status whose body the request takes: 206 (partial content) when it goes on, else 200.
+constexpr int body_status(const Request &request) {
+  return request.from == 0 ? 200 : 206;
+}
 
 struct Answer {
   int status = 0; // the HTTP status, 0 when none arrived

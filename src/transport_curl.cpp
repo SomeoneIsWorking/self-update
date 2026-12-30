@@ -29,6 +29,7 @@ enum Option : int {
   kProgressData = 10057,
   kWriteFunction = 20011,
   kProgressFunction = 20219,
+  kResumeFrom = 30116,
 };
 constexpr int kResponseCode = 0x200002;
 constexpr long kHttpsOnly = 2;
@@ -39,7 +40,6 @@ constexpr long kConnectSeconds = 10;
 constexpr long kStallSeconds = 20;
 constexpr long kStallBytes = 200;
 constexpr long kRedirects = 5;
-constexpr int kOk = 200;
 
 struct Curl {
   CurlHandle *(*easy_init)() = nullptr;
@@ -91,7 +91,7 @@ std::size_t take(char *data, std::size_t size, std::size_t count, void *user) {
   long status = 0;
   transfer.curl.easy_getinfo(transfer.handle, kResponseCode, &status);
   const std::size_t bytes = size * count;
-  if (status != kOk) {
+  if (status != body_status(transfer.request)) {
     return bytes;
   }
   return transfer.request.body({data, bytes}) ? bytes : 0;
@@ -120,6 +120,9 @@ Answer perform(const Request &request, bool plain) {
   curl.easy_setopt(handle, kRedirectProtocols, protocols);
   curl.easy_setopt(handle, kFollowLocation, 1L);
   curl.easy_setopt(handle, kMaxRedirects, kRedirects);
+  if (request.from != 0) {
+    curl.easy_setopt(handle, kResumeFrom, static_cast<std::int64_t>(request.from));
+  }
   curl.easy_setopt(handle, kConnectTimeout, kConnectSeconds);
   curl.easy_setopt(handle, kLowSpeedLimit, kStallBytes);
   curl.easy_setopt(handle, kLowSpeedTime, kStallSeconds);

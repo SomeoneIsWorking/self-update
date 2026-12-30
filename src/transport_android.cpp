@@ -37,10 +37,10 @@ Answer perform(const Request &request, bool plain) {
   };
   env->RegisterNatives(owner, natives, std::size(natives));
   const jmethodID get = env->GetStaticMethodID(
-      owner, "get", "(Ljava/lang/String;ZJ)Lio/github/someoneisworking/selfupdate/Transport;");
+      owner, "get", "(Ljava/lang/String;ZJJ)Lio/github/someoneisworking/selfupdate/Transport;");
   jobject answer =
       env->CallStaticObjectMethod(owner, get, java.text(request.url), plain ? JNI_TRUE : JNI_FALSE,
-                                  reinterpret_cast<jlong>(&request));
+                                  static_cast<jlong>(request.from), reinterpret_cast<jlong>(&request));
   if (env->ExceptionCheck() == JNI_TRUE || answer == nullptr) {
     env->ExceptionClear();
     return {.status = 0, .error = "Android could not ask"};

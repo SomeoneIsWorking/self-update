@@ -27,10 +27,10 @@ final class Transport {
 
     private static native boolean stopped(long request);
 
-    static Transport get(String address, boolean plain, long request) {
+    static Transport get(String address, boolean plain, long from, long request) {
         Transport answer = new Transport();
         try {
-            answer.perform(new URL(address), plain, request);
+            answer.perform(new URL(address), plain, from, request);
         } catch (IOException | RuntimeException failure) {
             answer.error = failure instanceof SocketTimeoutException
                     ? "GitHub does not answer"
@@ -39,7 +39,7 @@ final class Transport {
         return answer;
     }
 
-    private void perform(URL address, boolean plain, long request) throws IOException {
+    private void perform(URL address, boolean plain, long from, long request) throws IOException {
         URL next = address;
         for (int hops = 0; hops <= REDIRECTS; ++hops) {
             if (!"https".equals(next.getProtocol()) && !plain) {
@@ -55,13 +55,16 @@ final class Transport {
                 connection.setRequestProperty("User-Agent", "self-update");
                 // Asked for by hand, so that what arrives is the file as it lies there.
                 connection.setRequestProperty("Accept-Encoding", "identity");
+                if (from != 0) {
+                    connection.setRequestProperty("Range", "bytes=" + from + "-");
+                }
                 status = connection.getResponseCode();
                 String to = connection.getHeaderField("Location");
                 if (status / 100 == 3 && to != null) {
                     next = new URL(next, to);
                     continue;
                 }
-                if (status == HttpURLConnection.HTTP_OK) {
+                if (status == (from == 0 ? HttpURLConnection.HTTP_OK : HttpURLConnection.HTTP_PARTIAL)) {
                     connection.setReadTimeout(READ_MILLISECONDS);
                     read(connection, request);
                 }

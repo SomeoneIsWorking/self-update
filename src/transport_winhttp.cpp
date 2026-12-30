@@ -15,7 +15,6 @@ namespace self_update::transport {
 namespace {
 
 constexpr int kTimeoutMilliseconds = 10000;
-constexpr DWORD kOk = 200;
 
 class Handle {
 public:
@@ -67,6 +66,12 @@ Answer perform(const Request &request, bool plain) {
   if (call.get() == nullptr) {
     return failed(0, "could not build the request");
   }
+  const std::wstring range =
+      request.from == 0 ? std::wstring{} : L"Range: bytes=" + std::to_wstring(request.from) + L"-";
+  if (!range.empty() && WinHttpAddRequestHeaders(call.get(), range.c_str(), static_cast<DWORD>(-1),
+                                                 WINHTTP_ADDREQ_FLAG_ADD) == FALSE) {
+    return failed(0, "could not build the request");
+  }
   if (WinHttpSendRequest(call.get(), WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0,
                          0, 0) == FALSE ||
       WinHttpReceiveResponse(call.get(), nullptr) == FALSE) {
@@ -80,7 +85,7 @@ Answer perform(const Request &request, bool plain) {
     return failed(0, "the release service did not answer");
   }
   const int answered = static_cast<int>(status);
-  if (status != kOk) {
+  if (answered != body_status(request)) {
     return {.status = answered, .error = {}};
   }
   std::array<char, 65536> buffer{};
