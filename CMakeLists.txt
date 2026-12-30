@@ -53,6 +53,12 @@ if(NOT MSVC)
     target_compile_options(self_update_transport PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
+# The updater itself needs Lucent's ZIP reader on some systems; the download does not.
+option(SELF_UPDATE_TRANSPORT_ONLY "Define only self_update::transport" OFF)
+if(SELF_UPDATE_TRANSPORT_ONLY)
+    return()
+endif()
+
 function(self_update_library name)
     add_library(${name} STATIC ${SELF_UPDATE_SOURCES})
     target_include_directories(${name}
