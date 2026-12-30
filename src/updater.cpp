@@ -4,7 +4,7 @@
 #include "release.h"
 #include "self_update/self_update.h"
 #include "signature.h"
-#include "transport.h"
+#include "self_update/transport.h"
 
 #include "lucent/content.h"
 #include "lucent/json.h"

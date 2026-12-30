@@ -1,7 +1,8 @@
 # Codemap
 
 `updater` and `startup` call `install`, `release`, `signature`, `transport` and `record`; none of those calls back.
-A port calls only `include/self_update/self_update.h`.
+A port calls only `include/self_update/self_update.h`, or `include/self_update/transport.h` for a download of its own
+(`self_update::transport`, which links nothing else of this project).
 
 | Responsibility | Where |
 | --- | --- |
@@ -13,7 +14,7 @@ A port calls only `include/self_update/self_update.h`.
 | The running copy, the working folder and its lock, probe, replace, watch, go back | `src/install.h`, `src/install_linux.cpp`, `src/install_macos.cpp`, `src/install_windows.cpp`, `src/install_android.cpp`; `src/install_posix.*` is what the first two share |
 | GitHub's release JSON, notes as plain text | `src/release.*` |
 | minisign signatures, the signed list, platform names | `src/signature.*` |
-| One HTTPS GET | `src/transport.*`, `src/transport_curl.cpp`, `src/transport_winhttp.cpp`, `src/transport_android.cpp` |
+| One HTTPS GET | `include/self_update/transport.h`, `src/transport.cpp`, `src/transport_curl.cpp`, `src/transport_winhttp.cpp`, `src/transport_android.cpp` |
 | The Android side: the system's installer, its HTTP client, the permission; calls into it | `android/`, `src/android_java.*` |
 | Making keys, signing a release, build attestation | `tools/release_signing.py` |
 | Waiting for GitHub's request limit before a check of a real update | `tools/github_limit.py` |

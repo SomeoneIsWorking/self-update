@@ -1,6 +1,6 @@
 // The system's libcurl, loaded when the first request is made. Linked in, the program would not
 // start where it is missing (Benefactor's issue 0064); without it a check says that it cannot run.
-#include "transport.h"
+#include "self_update/transport.h"
 
 #include <dlfcn.h>
 

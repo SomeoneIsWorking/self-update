@@ -1,6 +1,6 @@
 // Android's own HTTP client, through Transport.java.
 #include "android_java.h"
-#include "transport.h"
+#include "self_update/transport.h"
 
 #include <vector>
 

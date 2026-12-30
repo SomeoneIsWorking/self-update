@@ -1,7 +1,7 @@
 #include "record.h"
 #include "release.h"
 #include "signature.h"
-#include "transport.h"
+#include "self_update/transport.h"
 
 #include <cstdlib>
 #include <iostream>

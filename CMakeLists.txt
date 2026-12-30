@@ -19,23 +19,38 @@ set(SELF_UPDATE_SOURCES
     src/release.cpp
     src/signature.cpp
     src/startup.cpp
-    src/transport.cpp
     src/updater.cpp
     third_party/monocypher/monocypher.c
     third_party/monocypher/monocypher-ed25519.c)
 if(WIN32)
-    list(APPEND SELF_UPDATE_SOURCES src/install_windows.cpp src/transport_winhttp.cpp)
+    list(APPEND SELF_UPDATE_SOURCES src/install_windows.cpp)
+    set(TRANSPORT_SOURCES src/transport_winhttp.cpp)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    list(APPEND SELF_UPDATE_SOURCES src/install_linux.cpp src/install_posix.cpp
-        src/transport_curl.cpp)
+    list(APPEND SELF_UPDATE_SOURCES src/install_linux.cpp src/install_posix.cpp)
+    set(TRANSPORT_SOURCES src/transport_curl.cpp)
 elseif(APPLE)
-    list(APPEND SELF_UPDATE_SOURCES src/install_macos.cpp src/install_posix.cpp
-        src/transport_curl.cpp)
+    list(APPEND SELF_UPDATE_SOURCES src/install_macos.cpp src/install_posix.cpp)
+    set(TRANSPORT_SOURCES src/transport_curl.cpp)
 elseif(ANDROID)
-    list(APPEND SELF_UPDATE_SOURCES src/android_java.cpp src/install_android.cpp
-        src/transport_android.cpp)
+    list(APPEND SELF_UPDATE_SOURCES src/install_android.cpp)
+    set(TRANSPORT_SOURCES src/android_java.cpp src/transport_android.cpp)
 else()
     message(FATAL_ERROR "self_update has no installer for ${CMAKE_SYSTEM_NAME} yet")
+endif()
+
+# One HTTPS GET over the system's own client. A program that only downloads links this alone.
+add_library(self_update_transport STATIC src/transport.cpp ${TRANSPORT_SOURCES})
+add_library(self_update::transport ALIAS self_update_transport)
+target_include_directories(self_update_transport
+    PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    PRIVATE src)
+target_link_libraries(self_update_transport PRIVATE lucent::lucent ${CMAKE_DL_LIBS})
+if(WIN32)
+    target_link_libraries(self_update_transport PRIVATE winhttp)
+    target_compile_definitions(self_update_transport PRIVATE UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+endif()
+if(NOT MSVC)
+    target_compile_options(self_update_transport PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
 function(self_update_library name)
@@ -44,9 +59,9 @@ function(self_update_library name)
         PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
         PRIVATE src)
     target_include_directories(${name} SYSTEM PRIVATE third_party/monocypher)
-    target_link_libraries(${name} PUBLIC lucent::lucent PRIVATE ${CMAKE_DL_LIBS})
+    target_link_libraries(${name} PUBLIC lucent::lucent PRIVATE self_update_transport ${CMAKE_DL_LIBS})
     if(WIN32)
-        target_link_libraries(${name} PRIVATE lucent::zip winhttp)
+        target_link_libraries(${name} PRIVATE lucent::zip)
         target_compile_definitions(${name} PRIVATE UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
     endif()
     if(APPLE)
@@ -83,7 +98,7 @@ if(PROJECT_IS_TOP_LEVEL)
     test_app(app_liar 1.2.0 WORKS)
 
     add_executable(unit_tests tests/unit_tests.cpp)
-    target_link_libraries(unit_tests PRIVATE self_update)
+    target_link_libraries(unit_tests PRIVATE self_update self_update_transport)
     target_include_directories(unit_tests PRIVATE src)
     if(NOT CMAKE_CROSSCOMPILING)
         enable_testing()
