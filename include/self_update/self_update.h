@@ -115,6 +115,11 @@ void confirm_started();
 // new one when Updater::restart_when_closed() was called; otherwise returns `code`.
 int finish(int code);
 
+// Instead of finish(), for a program that has to begin afresh: starts this same version again, with
+// the words and the environment it was started with. Returns `code` when that failed and, outside
+// Linux, when the new process is up; Android has no such start.
+int start_again(int code);
+
 // Whether a launcher that brings new versions itself started this program (RecompLauncher, Quiver).
 bool started_by_launcher();
 

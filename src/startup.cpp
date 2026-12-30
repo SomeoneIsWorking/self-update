@@ -72,6 +72,12 @@ int finish(int code) {
   return replace_and_start(copy, std::move(*lock), code);
 }
 
+int start_again(int code) {
+  restore_environment();
+  start_same();
+  return code;
+}
+
 bool started_by_launcher() {
   return environment("RECOMPLAUNCHER") == "1";
 }

@@ -344,6 +344,19 @@ int replace_and_start(const Copy &copy, Lock lock, int code) {
   return code;
 }
 
+void start_same() {
+  if (const Copy copy = this_copy(); !copy.program.empty()) {
+    open_app(copy.program, false);
+    return;
+  }
+  std::vector<std::string> words = arguments();
+  if (words.empty()) {
+    words.emplace_back();
+  }
+  words.front() = executable().string();
+  start(std::move(words), true, environ);
+}
+
 std::optional<int> play_role(std::string_view role, std::string_view version) {
   if (role == kRoleProbe) {
     return write_whole(environment(kAnswer), version).empty() ? EXIT_SUCCESS : EXIT_FAILURE;

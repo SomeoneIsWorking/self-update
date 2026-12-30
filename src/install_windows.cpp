@@ -472,6 +472,13 @@ int replace_and_start(const Copy &copy, Lock lock, int code) {
   return code;
 }
 
+void start_same() {
+  DWORD id = 0;
+  if (start(module_path(), &id).valid()) {
+    AllowSetForegroundWindow(id);
+  }
+}
+
 std::optional<int> play_role(std::string_view role, std::string_view version) {
   if (role == kRoleProbe) {
     const fs::path answer = from_utf8(environment(kAnswer));

@@ -296,6 +296,20 @@ int replace_and_start(const Copy &copy, Lock lock, int code) {
   return code;
 }
 
+void start_same() {
+  if (const Copy copy = this_copy(); !copy.program.empty()) {
+    become(copy.program);
+    return;
+  }
+  close_rest_on_exec();
+  std::error_code ec;
+  const fs::path program = fs::read_symlink("/proc/self/exe", ec);
+  std::vector<std::string> words;
+  const std::vector<char *> argv = argv_for(program, words);
+  execv(program.c_str(), argv.data());
+  lucent::error("update", "cannot start {}: {}", utf8(program), std::strerror(errno));
+}
+
 std::optional<int> play_role(std::string_view role, std::string_view version) {
   if (role == kRoleProbe) {
     return write_whole(environment(kAnswer), version).empty() ? EXIT_SUCCESS : EXIT_FAILURE;

@@ -267,6 +267,14 @@ def good_updates(bench: Bench) -> None:
     bench.expect("signed with the spare key", bench.holds("app_new"), lines)
 
 
+def begun_afresh(bench: Bench) -> None:
+    bench.fresh()
+    lines = bench.run("nothing", APP_AGAIN=bench.path(bench.here / "again"))
+    started = f"1.0.0 started {GIVEN}"
+    works = has(lines, started, "1.0.0 works", started, "1.0.0 works") and len(lines) == 4
+    bench.expect("the same version again", works and bench.clean(), lines)
+
+
 def joined_later(bench: Bench) -> None:
     """A package that joins a public release brings a list of its own; the first one stays."""
 
@@ -506,7 +514,7 @@ def main() -> int:
             for display in ("DISPLAY", "WAYLAND_DISPLAY"):
                 os.environ.pop(display, None)
             subprocess.run(["wine", "wineboot", "--init"], check=True, capture_output=True)
-        parts = [good_updates, joined_later, refused, left_alone, without_the_api]
+        parts = [good_updates, begun_afresh, joined_later, refused, left_alone, without_the_api]
         parts += [going_back, cut_off]
         if not windows and not MAC:
             parts.append(no_room)

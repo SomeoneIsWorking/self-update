@@ -75,6 +75,9 @@ std::string hand_over(const Copy &copy);
 std::string handed_back();
 #endif
 
+// Starts this version once more; on Linux it returns only when that failed.
+void start_same();
+
 // The parts of an update that are a process of their own.
 std::optional<int> play_role(std::string_view role, std::string_view version);
 

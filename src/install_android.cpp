@@ -97,6 +97,9 @@ int replace_and_start(const Copy & /*copy*/, Lock /*lock*/, int code) {
   return code;
 }
 
+void start_same() {
+}
+
 std::string hand_over(const Copy &copy) {
   const android::Java java;
   return java.call(android::classes().installer, "install",

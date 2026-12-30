@@ -156,5 +156,9 @@ int main(int argc, char **argv) {
   }
   self_update::confirm_started();
   note("works");
+  if (const std::string mark = word("APP_AGAIN"); !mark.empty() && !fs::exists(mark)) {
+    std::ofstream{mark} << "\n";
+    return self_update::start_again(EXIT_FAILURE);
+  }
   return self_update::finish(run());
 }

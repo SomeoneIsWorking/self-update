@@ -10,6 +10,7 @@ Current focus: S006.
 | S004 | Android: the APK goes to the system's installer; a Play build has none of it | partial | on an Android 17 phone Benefactor's test app replaced itself with the next version, its files unchanged; a refusal leaves the old one running with a way to try again; not from a public release yet | G001 |
 | S005 | Only packages signed for this program, version and system are installed | verified | `tests/update_test.py`: wrong key, altered list, altered file, another port, older version, spare key | G003 |
 | S006 | A port uses it: Benefactor | missing | | G004 |
+| S007 | A program starts itself again without an update, with its first words and environment (`start_again`) | partial | `begun_afresh` in `tests/update_test.py` on Linux; not run on Windows and macOS yet; Android has no such start | G004 |
 
 ## Comparison baseline
 
